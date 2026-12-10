@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ExportStore } from '@core/export/store/ExportStore';
 import type { ExportRun } from '@core/export/domain/ExportRun';
 import type { ExportNotice } from '@core/export/domain/ExportNotice';
+import type { PlanGatedExportFeature } from '@core/export/domain/ExportAccessPolicy';
 import { ExportResolutionPresets } from '@presentation/export/services/ExportResolutionPresets';
 import { FallbackDecoderAdvisor } from '@presentation/export/services/FallbackDecoderAdvisor';
 import { ExportFlow } from '@ui/pages/editor/features/export/components/ExportFlow';
@@ -91,8 +92,9 @@ export function ExportFlowHost({
   }, [videos]);
 
   const watermarkNotice = null;
-  const exportBlocked = false;
-  const showExportPlanOptions = useCallback(() => undefined, []);
+  const videoExportBlockedFeature: PlanGatedExportFeature | null = null;
+  const subtitlesExportBlockedFeature: PlanGatedExportFeature | null = null;
+  const showExportPlanOptions = useCallback((_feature: PlanGatedExportFeature) => undefined, []);
   const extraNotice = (
     <>
       {replacedVideoDiffers && <ReplacedVideoNotice onSelect={handleSelectOriginalVideo} />}
@@ -128,10 +130,10 @@ export function ExportFlowHost({
 
 
   const handleExportVideo = useCallback(async (options: ExportVideoOptions): Promise<void> => {
-    if (exportBlocked) return showExportPlanOptions();
+    if (videoExportBlockedFeature !== null) return showExportPlanOptions(videoExportBlockedFeature);
     return exports.actions.run.execute(options);
   }, [
-    exportBlocked,
+    videoExportBlockedFeature,
     exports,
     showExportPlanOptions,
   ]);
@@ -139,10 +141,10 @@ export function ExportFlowHost({
   // A subtitle file is written in one turn and raises no run, so nothing
   // downstream will ever close the dialog for it.
   const handleExportSubtitles = useCallback((options: ExportSubtitlesOptions): void => {
-    if (exportBlocked) return showExportPlanOptions();
+    if (subtitlesExportBlockedFeature !== null) return showExportPlanOptions(subtitlesExportBlockedFeature);
     exports.actions.runSubtitles.execute(options);
     onSettingsOpenChange(false);
-  }, [exportBlocked, exports, onSettingsOpenChange, showExportPlanOptions]);
+  }, [subtitlesExportBlockedFeature, exports, onSettingsOpenChange, showExportPlanOptions]);
 
   const cloudProps = {};
 

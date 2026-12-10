@@ -2,6 +2,8 @@ import type { TemplateTagName } from '@core/tagging/domain/TagName';
 import type { AlignmentConfig } from '@tscaps/engine';
 import type { ControlField, ControlValue } from '@core/templates/domain/definition/ControlField';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
+import type { ApplyTimeRuleConfig } from '@core/apply-time-rules/domain/ApplyTimeRuleConfig';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
 import type { SerializedTypographyConfig } from '@core/sheets/services/TypographyConfigSerializer';
@@ -31,6 +33,12 @@ export type EffectConfigOverride = Partial<EffectConfig> & { type: EffectConfig[
 // pipeline. The `type` discriminator is required; every other field is
 // optional and falls back to the descriptor's default.
 export type SegmentSplitterEntry = Partial<SegmentSplitterConfig> & { type: SegmentSplitterConfig['type'] };
+
+// Each entry in `derivedTaggers` declares one dynamically-computed structural
+// tagger run on every derivation and retag. The `type` discriminator is
+// required; every other field is optional and falls back to the descriptor's
+// default.
+export type DerivedTaggerEntry = Partial<DerivedTaggerConfig> & { type: DerivedTaggerConfig['type'] };
 
 /**
  * A `styleControls` entry as it appears in `template.json`. Two forms:
@@ -128,6 +136,8 @@ export interface JsonTemplateMode extends JsonTemplateModeIdentity {
   matchers?: Array<{ type: string } & Record<string, unknown>>;
   /** The mode's own pipeline, filled in the way the body's `segmentSplitters` is. */
   segmentSplitters?: SegmentSplitterEntry[];
+  /** The mode's own derived taggers, filled in the way the body's `derivedTaggers` is. */
+  derivedTaggers?: DerivedTaggerEntry[];
   /** The mode's own line splitter, filled in the way the body's `lineSplitter` is. */
   lineSplitter?: Partial<LineSplitterConfig> & { type: LineSplitterConfig['type'] };
 }
@@ -194,6 +204,7 @@ export interface JsonTemplateSchema {
   typography?: JsonTypographyConfig;
   rotation?: Partial<RotationConfig>;
   segmentSplitters?: SegmentSplitterEntry[];
+  derivedTaggers?: DerivedTaggerEntry[];
   lineSplitter?: Partial<LineSplitterConfig> & { type: LineSplitterConfig['type'] };
   alignment?: Partial<AlignmentConfig>;
   rendering?: JsonRenderingConfig;
@@ -228,4 +239,11 @@ export interface JsonTemplateSchema {
    * is the only mode.
    */
   modes?: JsonTemplateModes;
+  /**
+   * Rules run once over a sheet's captions when the template is applied
+   * to them, in order, each taking decisions across all of them at once
+   * that the editor then keeps, such as spacing out the captions that
+   * stand out (`cooldown`). Absent means none.
+   */
+  onApply?: ApplyTimeRuleConfig[];
 }

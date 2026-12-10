@@ -2,7 +2,7 @@ import type { AudioClipDefaults } from '@core/audio-mix/domain/AudioClipDefaults
 import type { AudioMix } from '@core/audio-mix/domain/AudioMix';
 import type { EditorState } from '@core/editor/domain/EditorState';
 import type { EditorStore } from '@core/editor/store/EditorStore';
-import type { ShotEditTelemetryReporter } from '@core/shots/services/ShotEditTelemetryReporter';
+import type { ShotCameraOrigin, ShotEditTelemetryReporter } from '@core/shots/services/ShotEditTelemetryReporter';
 import type { ElementAnimation } from '@core/elements/domain/ElementAnimation';
 import type { ElementAnimationCatalog } from '@core/elements/domain/ElementAnimationCatalog';
 import type { ElementAnimationPreset } from '@core/elements/domain/ElementAnimationPreset';
@@ -36,6 +36,23 @@ export interface ShotCameraPoint {
 /** The axis the output frame crops the video on, where the share of a framing held at the frame's size still matters. */
 type CroppedAxis = 'x' | 'y' | null;
 
+/** One camera to edit, or several edited together. */
+type ShotCameraTargets = ShotCameraTarget | ReadonlyArray<ShotCameraTarget>;
+
+/** What an edit makes of one target's camera. */
+type CameraStep = (
+  styles: ElementStyles,
+  layerId: string,
+  audio: AudioMix,
+  cropped: CroppedAxis,
+  target: ShotCameraTarget,
+) => { styles: ElementStyles; audio: AudioMix };
+
+/** What an edit then makes of the shots as a whole: their runs, and what a shot that keeps no camera of its own loses. */
+type ShotsArrangement = (shots: ShotPartition, audio: AudioMix) => { shots: ShotPartition; audio: AudioMix };
+
+const MIXED = 'mixed';
+
 const CAMERA = ElementAnimationScope.CAMERA;
 
 type Positions = typeof ShotVideoFraming.POSITION_FIELD_IDS;
@@ -66,6 +83,15 @@ type Positions = typeof ShotVideoFraming.POSITION_FIELD_IDS;
  * changes nothing it shows, and with both alike the view closes in on
  * one point instead of drifting towards it.
  *
+ * **Several cameras are edited together** where several targets are
+ * given: the same edit is written on each, as one undo step. A preset
+ * picked on several shots whose move lasts the whole shot (a slow push,
+ * a pan) is written once over each stretch of consecutive shots: on its
+ * first shot, whose video then runs through the last, the others giving
+ * up a camera of their own. Any other preset, a held framing among them,
+ * is written on each shot. Either way, a picked shot is no longer drawn
+ * by the video of another shot.
+ *
  * A shot still only proposed is made real first, as any edit to a shot
  * makes it. Each call is one undo step, the sound with the rest, and a
  * run of changes to the same part of the same shot — a drag —
@@ -88,12 +114,24 @@ export class SetShotCameraAction {
     private readonly telemetry: ShotEditTelemetryReporter,
   ) {}
 
-  /** Gives `target` the camera preset `presetId`, or takes its camera away for `null`. */
-  pick(target: ShotCameraTarget, presetId: string | null): void {
+  /**
+   * Gives `targets` the camera preset `presetId`, or takes their camera
+   * away for `null`. `origin` says where it was picked, for telemetry.
+   */
+  pick(targets: ShotCameraTargets, presetId: string | null, origin: ShotCameraOrigin = 'shot'): void {
+    const list = this.listOf(targets);
     const preset = presetId === null ? null : this.presets.byId(presetId);
-    if (presetId !== null && preset === null) return;
-    const previous = this.store.snapshot().shots.layerStyles.animationOf(this.layerIdOf(target), CAMERA)?.presetId ?? null;
-    const changed = this.write(target, `preset=${presetId ?? 'none'}`, true, (styles, layerId, audio) => {
+    if (list.length === 0 || (presetId !== null && preset === null)) return;
+    const stored = this.store.snapshot().shots.layerStyles;
+    const previous = new Set(list.map((target) => stored.animationOf(this.layerIdOf(target), CAMERA)?.presetId ?? null));
+    const together = list.length > 1;
+    const shotIds = list.flatMap((target) => (target.kind === 'shot' ? [target.shotId] : []));
+    const overWholeShot = together && preset !== null && this.lastsWholeShot(preset);
+    const riders = overWholeShot
+      ? new Set(this.materializer.materializeFrom(this.store.snapshot()).stretchesOf(shotIds).flatMap((stretch) => stretch.slice(1).map((shot) => shot.id)))
+      : new Set<string>();
+    const writers = list.filter((target) => target.kind !== 'shot' || !riders.has(target.shotId));
+    const step: CameraStep = (styles, layerId, audio, _cropped, target) => {
       const held = styles.get(layerId)?.animations?.[CAMERA]?.presetId ?? null;
       if ((held !== null && held === presetId) || this.isTakenOver(styles, layerId)) return { styles, audio };
       const unplaced = this.withoutPositions(styles, layerId, ['x', 'y']);
@@ -108,8 +146,14 @@ export class SetShotCameraAction {
         styles: written,
         audio: draft === null ? withoutSound : withoutSound.withClipAdded(this.clipDefaults.clipFrom(crypto.randomUUID(), draft)),
       };
-    });
-    if (changed && previous !== presetId) this.telemetry.cameraSet(target.kind, presetId, previous);
+    };
+    const arrangement: ShotsArrangement | undefined = together
+      ? (shots, audio) => this.arranged(shots, audio, shotIds, riders, overWholeShot)
+      : undefined;
+    const changed = this.write(writers, `preset=${presetId ?? 'none'}`, true, step, arrangement);
+    if (!changed || (previous.size === 1 && previous.has(presetId))) return;
+    const previousPreset = previous.size === 1 ? [...previous][0]! : MIXED;
+    this.telemetry.cameraSet(list[0]!.kind, presetId, previousPreset, origin, list.length);
   }
 
   /**
@@ -123,7 +167,7 @@ export class SetShotCameraAction {
   holdCloseness(target: ShotCameraTarget, scale: number): void {
     const held = this.presets.byId(HELD_CAMERA_PRESET_ID);
     const scaleControl = held === null ? null : this.controlOf(held, ShotCameraVariable.START_SCALE);
-    this.write(target, 'closeness', false, (styles, layerId, audio) => {
+    this.write([target], 'closeness', false, (styles, layerId, audio) => {
       if (this.isTakenOver(styles, layerId)) return { styles, audio };
       const current = styles.get(layerId)?.animations?.[CAMERA];
       if (held === null || scaleControl === null || scale <= 1) {
@@ -154,8 +198,8 @@ export class SetShotCameraAction {
    * framing that holds the whole frame is lined up with it, so a zoom
    * goes straight. A shot with no camera preset has none to set.
    */
-  setFraming(target: ShotCameraTarget, end: ShotCameraEnd, framing: ShotVideoFraming): void {
-    this.write(target, `framing.${end}`, false, (styles, layerId, audio, cropped) => {
+  setFraming(targets: ShotCameraTargets, end: ShotCameraEnd, framing: ShotVideoFraming): void {
+    this.write(this.listOf(targets), `framing.${end}`, false, (styles, layerId, audio, cropped, target) => {
       const animation = styles.get(layerId)?.animations?.[CAMERA];
       const preset = animation?.presetId ? this.presets.byId(animation.presetId) : null;
       if (animation === undefined || preset === null) {
@@ -189,8 +233,8 @@ export class SetShotCameraAction {
   }
 
   /** Makes the move last `durationSec` from the shot's start, for a preset whose move has a length of its own; its sound moves with it. */
-  setDuration(target: ShotCameraTarget, durationSec: number): void {
-    this.write(target, 'duration', false, (styles, layerId, audio) => {
+  setDuration(targets: ShotCameraTargets, durationSec: number): void {
+    this.write(this.listOf(targets), 'duration', false, (styles, layerId, audio, _cropped, target) => {
       const animation = styles.get(layerId)?.animations?.[CAMERA];
       const preset = animation?.presetId ? this.presets.byId(animation.presetId) : null;
       const control = preset === null ? null : this.controlOf(preset, ShotCameraVariable.DURATION);
@@ -204,8 +248,8 @@ export class SetShotCameraAction {
   }
 
   /** Makes a momentary camera close in on `point`, a share of the frame, for one that closes in on a point. */
-  setEffectAnchor(target: ShotCameraTarget, point: ShotCameraPoint): void {
-    this.write(target, 'anchor', false, (styles, layerId, audio) => {
+  setEffectAnchor(targets: ShotCameraTargets, point: ShotCameraPoint): void {
+    this.write(this.listOf(targets), 'anchor', false, (styles, layerId, audio) => {
       const animation = styles.get(layerId)?.animations?.[CAMERA];
       const preset = animation?.presetId ? this.presets.byId(animation.presetId) : null;
       if (animation === undefined || preset === null) return { styles, audio };
@@ -217,8 +261,8 @@ export class SetShotCameraAction {
   }
 
   /** Gives back to the output frame's crop where the shot looks on `axis`; a pan's travel stays its own. */
-  followFrame(target: ShotCameraTarget, axis: 'x' | 'y'): void {
-    this.write(target, `follow.${axis}`, false, (styles, layerId, audio) => ({ styles: this.withoutPositions(styles, layerId, [axis]), audio }));
+  followFrame(targets: ShotCameraTargets, axis: 'x' | 'y'): void {
+    this.write(this.listOf(targets), `follow.${axis}`, false, (styles, layerId, audio) => ({ styles: this.withoutPositions(styles, layerId, [axis]), audio }));
   }
 
   /**
@@ -228,31 +272,92 @@ export class SetShotCameraAction {
    * view is held for its whole length at the frame's own closeness. How
    * close the camera is stays as it is.
    */
-  place(target: ShotCameraTarget, end: ShotCameraEnd, x: number | null, y: number | null): void {
-    this.write(target, `place.${end}`, false, (styles, layerId, audio) => {
+  place(targets: ShotCameraTargets, end: ShotCameraEnd, x: number | null, y: number | null): void {
+    this.write(this.listOf(targets), `place.${end}`, false, (styles, layerId, audio) => {
       const ids = end === 'start' ? ShotVideoFraming.POSITION_FIELD_IDS : ShotVideoFraming.END_POSITION_FIELD_IDS;
       return { styles: this.withPosition(styles, layerId, ids, x, y), audio };
     });
   }
 
-  /** Writes what `next` makes of the target's camera as one undo step; with `unfollow`, a shot's follow goes with it. */
+  /**
+   * Writes what `next` makes of each target's camera, then what
+   * `arrange` makes of the shots, as one undo step; with `unfollow`, a
+   * shot's follow goes with it. False where nothing changed.
+   */
   private write(
-    target: ShotCameraTarget,
+    targets: ReadonlyArray<ShotCameraTarget>,
     change: string,
     unfollow: boolean,
-    next: (styles: ElementStyles, layerId: string, audio: AudioMix, cropped: CroppedAxis) => { styles: ElementStyles; audio: AudioMix },
+    next: CameraStep,
+    arrange?: ShotsArrangement,
   ): boolean {
     const state = this.store.snapshot();
     const shots = this.materializer.materializeFrom(state);
-    const layerId = this.layerIdOf(target);
-    if (!shots.holdsStyleTarget(layerId)) return false;
-    const written = next(shots.layerStyles, layerId, state.audio, this.croppedAxisOf(state, shots, target));
-    const followed = unfollow && target.kind === 'shot' && shots.list().some((shot) => shot.id === target.shotId && shot.follow !== undefined);
-    if (written.styles === shots.layerStyles && written.audio === state.audio && !followed) return false;
-    this.store.commit('Change camera', `shotCamera:${layerId}:${change}`);
-    const restyled = shots.withLayerStyles(written.styles);
-    this.store.patch({ shots: followed && target.kind === 'shot' ? restyled.withFollow(target.shotId, null) : restyled, audio: written.audio });
+    const held = targets.filter((target) => shots.holdsStyleTarget(this.layerIdOf(target)));
+    if (held.length === 0) return false;
+    let styles = shots.layerStyles;
+    let audio = state.audio;
+    for (const target of held) {
+      ({ styles, audio } = next(styles, this.layerIdOf(target), audio, this.croppedAxisOf(state, shots, target), target));
+    }
+    let written = shots.withLayerStyles(styles);
+    if (unfollow) {
+      for (const target of held) {
+        if (target.kind === 'shot' && written.list().some((shot) => shot.id === target.shotId && shot.follow !== undefined)) {
+          written = written.withFollow(target.shotId, null);
+        }
+      }
+    }
+    if (arrange !== undefined) ({ shots: written, audio } = arrange(written, audio));
+    if (written === shots && audio === state.audio) return false;
+    this.store.commit('Change camera', `shotCamera:${held.map((target) => this.layerIdOf(target)).join(',')}:${change}`);
+    this.store.patch({ shots: written, audio });
     return true;
+  }
+
+  /**
+   * `shots` once the shots `shotIds`, picked together, each show the
+   * camera just written: none is drawn by the video of another shot,
+   * and where `overWholeShot` the first of each stretch of them runs
+   * through its last, the `riders` after it giving up a camera, a
+   * follow and camera sounds of their own.
+   */
+  private arranged(
+    shots: ShotPartition,
+    audio: AudioMix,
+    shotIds: ReadonlyArray<string>,
+    riders: ReadonlySet<string>,
+    overWholeShot: boolean,
+  ): { shots: ShotPartition; audio: AudioMix } {
+    let arranged = shots.withLayerStyles(shots.layerStyles.without([...riders].map((shotId) => ShotVideoLayerId.of(shotId))));
+    let rest = audio;
+    for (const shotId of riders) {
+      rest = this.withoutCameraSounds(rest, { kind: 'shot', shotId });
+      if (arranged.list().some((shot) => shot.id === shotId && shot.follow !== undefined)) arranged = arranged.withFollow(shotId, null);
+    }
+    for (const shotId of shotIds) {
+      const list = arranged.list();
+      const index = list.findIndex((shot) => shot.id === shotId);
+      const owner = arranged.videoShotOf(shotId);
+      if (index <= 0 || owner === null || owner.id === shotId) continue;
+      const before = list[index - 1]!;
+      arranged = arranged.withVideoThrough(owner.id, before.id === owner.id ? null : before.id);
+    }
+    if (overWholeShot) {
+      for (const stretch of arranged.stretchesOf(shotIds)) {
+        if (stretch.length > 1) arranged = arranged.withVideoThrough(stretch[0]!.id, stretch[stretch.length - 1]!.id);
+      }
+    }
+    return { shots: arranged, audio: rest };
+  }
+
+  /** Whether `preset` moves over the whole of a shot rather than for a length of its own, nor holds one framing. */
+  private lastsWholeShot(preset: ElementAnimationPreset): boolean {
+    return preset.id !== HELD_CAMERA_PRESET_ID && this.controlOf(preset, ShotCameraVariable.DURATION) === null;
+  }
+
+  private listOf(targets: ShotCameraTargets): ReadonlyArray<ShotCameraTarget> {
+    return 'kind' in targets ? [targets] : targets;
   }
 
   /** The id the camera of `target` is kept under: the shot's own video's, or the layer's. */

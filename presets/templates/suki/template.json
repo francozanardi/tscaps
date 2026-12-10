@@ -54,13 +54,18 @@
     { "type": "boundary", "mode": "clause" },
     { "type": "optimal_limit_by_chars", "maxChars": 26, "minChars": 8 }
   ],
+  "derivedTaggers": [
+    {
+      "type": "isolated-word",
+      "tagPriority": ["emphasis", "accent"],
+      "searchFrom": "start",
+      "minLetters": 5,
+      "minSecondsOnScreen": 0.8,
+      "fallbackMinSecondsOnScreen": 0.6
+    }
+  ],
   "lineSplitter": {
-    "type": "isolated-word",
-    "tagPriority": ["emphasis", "accent"],
-    "searchFrom": "start",
-    "minLetters": 5,
-    "minSecondsOnScreen": 0.8,
-    "fallbackMinSecondsOnScreen": 0.6
+    "type": "isolated-word"
   },
   "rendering": {
     "videoFrame": { "required": true, "jpegQuality": 0.7, "previewMode": "omit" },

@@ -10,10 +10,10 @@ export interface Copy {
 
 export type CopyResolver = (status: PreprocessingProgressStatus) => Copy;
 
-/** Shown on every surface while a video this browser cannot read is converted. */
+/** Shown on every surface while a video is converted, whatever it is converted for. */
 export const CONVERTING_COPY: Copy = {
-  primary: 'Converting your video into a format this browser reads.',
-  helper: 'This is experimental. Keep this tab open until it finishes.',
+  primary: 'Converting your video on this device.',
+  helper: 'Keep this tab open until it finishes.',
 };
 
 /** Shown while the transcription waits for another video's to finish. */

@@ -17,6 +17,7 @@ export class FootageMediaFilePictures implements MediaFilePictures {
 
   async picturesOf(asset: MediaAsset, fileSecs: ReadonlyArray<number>, maxSidePx: number, signal: AbortSignal): Promise<ReadonlyArray<MediaFilePicture>> {
     if (asset.type === 'audio') throw new Error(`${asset.fileName} is an audio file, which has no picture`);
+    if (asset.type === 'data') throw new Error(`${asset.fileName} is a file of data, which has no picture`);
     const blob = await this.bytes.load(asset.id, 'original');
     if (blob === null) throw new Error(`The bytes of ${asset.fileName} could not be had`);
     signal.throwIfAborted();

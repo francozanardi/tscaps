@@ -101,6 +101,8 @@ import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocument
 import { CaptionlessSpanRefresher } from '@core/shots/services/CaptionlessSpanRefresher';
 import { SaveShotGraphicPresetAction } from '@core/shots/actions/SaveShotGraphicPresetAction';
 import { ShotGraphicPresetCapture } from '@core/shots/services/ShotGraphicPresetCapture';
+import { MediaLibraryGraphicAssetLoader } from '@core/graphics/infrastructure/MediaLibraryGraphicAssetLoader';
+import { MediabunnyGraphicClipOpener } from '@core/graphics/infrastructure/MediabunnyGraphicClipOpener';
 import { ShotGraphicFootageBuilder } from '@core/shots/services/ShotGraphicFootageBuilder';
 import { ShotGraphicStageBuilder } from '@core/shots/services/ShotGraphicStageBuilder';
 import { ShotGraphicCheck } from '@core/shots/services/ShotGraphicCheck';
@@ -181,6 +183,7 @@ export function bootShots(deps: ShotsDependencies) {
   const graphicStages = new ShotGraphicStageBuilder(new ShotLayerBoxShape());
   const graphicFootageBuilder = new ShotGraphicFootageBuilder(
     deps.graphicPlayers,
+    new MediaLibraryGraphicAssetLoader(deps.mediaBytes, new MediabunnyGraphicClipOpener()),
     graphicStages,
     graphicMessages,
     graphicMoments,

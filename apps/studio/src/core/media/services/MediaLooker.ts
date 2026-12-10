@@ -93,8 +93,8 @@ export class MediaLooker {
         notes.push(`No file has the id "${String(item.media)}"; list_catalog (media) lists the person's files.`);
         continue;
       }
-      if (asset.type === 'audio') {
-        notes.push(`"${asset.fileName}" is an audio file, which has no picture to look at.`);
+      if (asset.type === 'audio' || asset.type === 'data') {
+        notes.push(`"${asset.fileName}" is ${asset.type === 'audio' ? 'an audio file' : 'a file of data'}, which has no picture to look at.`);
         continue;
       }
       const times = item.times === undefined ? this.spreadOver(asset, spread) : this.timesOf(item.times, asset);

@@ -1,4 +1,7 @@
+import type { FontFaceSlot } from '@core/fonts/domain/FontScript';
+import type { CompleteFontStackSnapshot } from '@core/fonts/domain/FontStack';
 import type { FontStackFaces } from '@core/fonts/domain/FontStackCatalog';
+import { DEFAULT_OTHER_FONT_FAMILY } from '@core/fonts/domain/SystemFontFamily';
 
 // A data: URL as it sits in CSS, HTML or a field: up to the first space, quote or parenthesis.
 const DATA_URL = /data:[^\s"'()]+/gi;
@@ -37,12 +40,18 @@ export class ReadoutFormatter {
   /**
    * A value a field or a control holds: a number or a flag as it is,
    * text with its long data: URLs described, and a font stack as the
-   * face that draws Latin text.
+   * face that draws Latin text when only Latin is active, or a map of
+   * active script slot to face otherwise.
    */
-  value(value: string | number | boolean | FontStackFaces): string | number | boolean {
+  value(
+    value: string | number | boolean | FontStackFaces | CompleteFontStackSnapshot,
+    activeSlots?: ReadonlyArray<FontFaceSlot>,
+  ): string | number | boolean | Readonly<Record<string, string>> {
     if (typeof value === 'string') return this.text(value);
     if (typeof value === 'number' || typeof value === 'boolean') return value;
-    return value.latin;
+    if (activeSlots === undefined || (activeSlots.length === 1 && activeSlots[0] === 'latin')) return value.latin;
+    const other = 'other' in value && typeof value.other === 'string' ? value.other : DEFAULT_OTHER_FONT_FAMILY;
+    return Object.fromEntries(activeSlots.map((slot) => [slot, slot === 'other' ? other : value[slot]]));
   }
 
   private describedData(url: string): string {

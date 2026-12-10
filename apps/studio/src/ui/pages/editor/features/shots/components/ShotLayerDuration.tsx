@@ -99,7 +99,7 @@ export function ShotLayerDurationScreen({ shotLengthsSec, choices, wholeVideo }:
       <div className="px-1 pt-0.5 pb-1 flex flex-col gap-2">
         <PopoverHeader title="Duration" />
         <div className="px-1 pb-1">
-          <ShotRunBar shotLengthsSec={shotLengthsSec} covered={previewed ?? current} tone="accent" />
+          <ShotRunBar shotLengthsSec={shotLengthsSec} covered={previewed ?? current} />
         </div>
       </div>
       {wholeVideo !== null && (

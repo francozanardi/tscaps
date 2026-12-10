@@ -27,9 +27,14 @@ import { FieldShadowingDeclarations } from '@core/elements/services/css/FieldSha
 import { CaptionRefResolver } from '@core/editor-operations/services/CaptionRefResolver';
 import { CaptionSceneLocator } from '@core/editor-operations/services/CaptionSceneLocator';
 import { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
+import { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { SetCaptionElementStyleOperation } from '@core/editor-operations/services/descriptors/SetCaptionElementStyleOperation';
 import { CaptionOperationsTestProject } from '@core/editor-operations/testing/CaptionOperationsTestProject';
 import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
+import { FontScriptClassifier } from '@core/fonts/services/FontScriptClassifier';
+import { ScriptRowResolver } from '@core/fonts/services/ScriptRowResolver';
+import type { FontUserBlob } from '@core/user-blobs/domain/UserBlob';
+import { UserBlobsStore } from '@core/user-blobs/store/UserBlobsStore';
 
 const project = new CaptionOperationsTestProject();
 const library = new ElementFieldLibrary([
@@ -57,7 +62,7 @@ function captionedProject(options: { holdsVerticalAnchor?: boolean } = {}): Edit
   return project.store([project.sheet('main', project.template({ id: 'plain', ...options }))]);
 }
 
-function operationOn(store: EditorStore): SetCaptionElementStyleOperation {
+function operationOn(store: EditorStore, uploaded: ReadonlyArray<FontUserBlob> = []): SetCaptionElementStyleOperation {
   const finder = new CssControlledFieldFinder(writer);
   return new SetCaptionElementStyleOperation(
     new CaptionRefResolver(store, new EditorRefParser()),
@@ -65,6 +70,7 @@ function operationOn(store: EditorStore): SetCaptionElementStyleOperation {
     store,
     catalog,
     new FontStackLibrary(),
+    new OperationFontResolver(new UserBlobsStore(uploaded), new ScriptRowResolver(new FontScriptClassifier())),
     finder,
     new SetElementFieldAction(store, catalog, new DocumentElementDescendantResolver(store), writer, finder, project.inertRefresh()),
     new SetElementPlacementAction(store, project.inertRefresh()),
@@ -122,6 +128,16 @@ describe('set_caption_element_style', () => {
     expect(result.ok).toBe(false);
     expect(result.problems[0]?.message).toContain('relative-size');
     expect(store.snapshot()).toBe(before);
+  });
+
+  it('sets an uploaded custom font on an element', async () => {
+    const store = captionedProject();
+    const uploaded: FontUserBlob = { id: 'f1', kind: 'font', mimeType: 'font/ttf', blob: new Blob([]), family: 'Brand Sans', format: 'truetype' };
+
+    const result = await operationOn(store, [uploaded]).run({ elements: ['word:w1'], fields: { 'font-family': 'Brand Sans' } });
+
+    expect(result.ok).toBe(true);
+    expect(store.snapshot().elementStyles.get('w1')?.fields?.['font-family']).toMatchObject({ latin: 'Brand Sans' });
   });
 
   it('refuses a font it does not ship and a size out of range', async () => {

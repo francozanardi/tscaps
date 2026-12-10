@@ -9,7 +9,7 @@ function presetOf(id: string, category: GraphicPresetCategory | null, descriptio
     name: id,
     description,
     category,
-    graphic: { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio: 1, moments: [], presetId: id, hidesCaptions: false },
+    graphic: { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio: 1, moments: [], presetId: id, hidesCaptions: false, assets: {} },
     box: { kind: 'full' },
     motion: { entrance: null, exit: null },
     sounds: [],

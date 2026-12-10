@@ -1,8 +1,8 @@
 ---
 title: Put captions behind the person
 keywords: text behind person, captions behind speaker, behind actor, behind subject, depth effect, person in front of text, occlusion, cut out, mask, segmentation, hide behind person, place behind person, keep in front, preparing your video, scan
-labels: Prepare video for this template, Continue, Preparing your video…, Hide behind person, Effects, Place behind person, Keep in front, Select multiple, Scenes, Actions, Transcript, Transcript actions
-covers: src/ui/pages/editor/features/person-segmentation, src/ui/pages/editor/features/element/ElementEffectsPanel.tsx, src/ui/pages/editor/features/transcript/components/bulk-mode/BulkActionsPopover.tsx
+labels: Prepare video for this template, Fast preview mode, Generate precise preview, Continue, Preparing your video…, Hide behind person, Effects, Place behind person, Keep in front, Select multiple, Scenes, Actions, Transcript, Transcript actions
+covers: src/ui/pages/editor/features/person-segmentation, src/ui/pages/editor/features/timeline/components/PrecisePreviewPopover.tsx, src/ui/pages/editor/features/element/ElementEffectsPanel.tsx, src/ui/pages/editor/features/transcript/components/bulk-mode/BulkActionsPopover.tsx
 ---
 The person in your video can pass in front of the captions, so the text looks like it sits behind them. Finding the person runs in your browser, on your device.
 
@@ -22,5 +22,5 @@ In **Transcript**, open **Transcript actions**, then **Select multiple** and **S
 ## When it does not work
 - It never applies over a b-roll or a picture shown on top of the video: there the switch is locked.
 - Some templates draw the video inside the letters, so a single word cannot go behind.
-- If **Hide behind person** is missing, this template or your browser does not support it.
+- If **Hide behind person** is missing, the video is playing in fast preview mode: in the **Timeline**, click **Fast preview mode**, then **Generate precise preview**. The switch comes back once it is ready. If it is still missing, this template does not support it.
 - The preview can pause for a moment on a caption the editor has not checked yet; it plays on once it is ready.

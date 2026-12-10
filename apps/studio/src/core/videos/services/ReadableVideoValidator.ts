@@ -16,8 +16,14 @@ export class ReadableVideoValidator implements VideoValidator {
     });
   }
 
-  /** An unprobed source reads as a container problem — the case a different file fixes. */
+  /**
+   * An empty file comes first: a one-byte read of it succeeds, so it
+   * would otherwise pass for a file read and not understood. An
+   * unprobed source reads as a container problem — the case a different
+   * file fixes.
+   */
   private reasonFor(candidate: VideoCandidate): UnreadableReason {
+    if (candidate.sizeBytes === 0) return 'source-empty';
     return candidate.isSourceReadable === false ? 'source-unreadable' : 'container-unreadable';
   }
 }

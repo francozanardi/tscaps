@@ -23,6 +23,8 @@ import { VideoPanel } from '@ui/pages/editor/components/sidebar/VideoPanel';
 import { EditorWorkspacePane, type EditorModeDescriptor } from '@ui/pages/editor/components/EditorWorkspacePane';
 import { TimelineHost } from '@ui/pages/editor/features/timeline/TimelineHost';
 import { ElementInspector } from '@ui/pages/editor/features/element/ElementInspector';
+import { DownloadAgainLink } from '@ui/pages/editor/features/export/DownloadAgainLink';
+import { EXPORT_SAVED_DESCRIPTION } from '@ui/pages/editor/features/export/exportSavedDescription';
 import { EditorToolbar, type SaveButtonStatus } from '@ui/pages/editor/components/EditorToolbar';
 import { MobileEditorLayout } from '@ui/pages/editor/components/layout/MobileEditorLayout';
 import { DesktopEditorLayout } from '@ui/pages/editor/components/layout/DesktopEditorLayout';
@@ -421,7 +423,8 @@ export function EditorPage({
           tone="success"
           icon={<Check size={16} strokeWidth={2.5} />}
           title="Export complete"
-          description="Your video was saved to disk."
+          description={EXPORT_SAVED_DESCRIPTION}
+          footer={<DownloadAgainLink placement="notice" />}
           onDismiss={onDismissToast}
         />
       )}

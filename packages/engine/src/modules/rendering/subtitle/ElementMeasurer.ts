@@ -4,6 +4,7 @@ import { DataAttribute } from '@modules/document/DataAttribute';
 import type { PreparedStyle } from '@modules/rendering/subtitle/PreparedStyle';
 import type { SegmentSubtreeHtmlBuilder, SegmentSubtreeStyleInput } from '@modules/rendering/subtitle/SegmentSubtreeHtmlBuilder';
 import type { LayoutWidthReader } from '@modules/rendering/subtitle/LayoutWidthReader';
+import type { LayoutOffsetReader } from '@modules/rendering/subtitle/LayoutOffsetReader';
 import type { GlyphInkExtents, GlyphInkReader } from '@modules/rendering/subtitle/GlyphInkReader';
 import { ElementMeasures } from '@modules/rendering/subtitle/ElementMeasures';
 import { profiler } from '@modules/profiling/Profiler';
@@ -13,6 +14,10 @@ const WIDTH_VARIABLES: ReadonlyArray<string> = [
   CssVariable.LINE_WIDTH_EM,
   CssVariable.PREVIOUS_LINE_WIDTH_EM,
   CssVariable.WORD_WIDTH_EM,
+];
+
+const OFFSET_VARIABLES: ReadonlyArray<string> = [
+  CssVariable.WORD_OFFSET_EM,
 ];
 
 const INK_VARIABLES: ReadonlyArray<string> = [
@@ -27,15 +32,17 @@ const INK_VARIABLES: ReadonlyArray<string> = [
  * below its baseline. Answers once per caption per style and reuses that
  * for every frame the caption is on screen; `clear` drops what it kept.
  *
- * Segments, lines and words answer their width, and lines their ink;
- * nothing else does. They are what a stylesheet lays text out in, and
+ * Segments, lines and words answer their width, words how far they
+ * start from the start of their line, and lines their ink; nothing else
+ * does. They are what a stylesheet lays text out in, and
  * every extra kind costs another custom property on every rendered
  * element for a question no stylesheet has asked yet. Adding a kind is
  * adding its variable here.
  *
  * A style whose CSS reads none of the properties is never measured: the
  * work is a mount and a layout read, and nothing would consume it. The
- * widths and the ink are read only when the CSS reads some of each.
+ * widths, the offsets and the ink are read only when the CSS reads some
+ * of each.
  *
  * Measuring the subtree as it is really built is what keeps the answer
  * honest. Whatever classes the caption carries at that moment are on
@@ -49,6 +56,7 @@ export class ElementMeasurer {
   constructor(
     private readonly subtreeBuilder: SegmentSubtreeHtmlBuilder,
     private readonly widthReader: LayoutWidthReader,
+    private readonly offsetReader: LayoutOffsetReader,
     private readonly inkReader: GlyphInkReader,
     private readonly viewportWidth: number,
     private readonly viewportHeight: number,
@@ -61,7 +69,7 @@ export class ElementMeasurer {
     t: number,
     segmentIndex: number,
   ): ElementMeasures {
-    if (!this.styleReadsAny(style, WIDTH_VARIABLES) && !this.styleReadsAny(style, INK_VARIABLES)) {
+    if (!this.styleReadsAnyMeasure(style)) {
       return ElementMeasures.empty();
     }
     const key = `${style.kind}:${segment.id}`;
@@ -75,6 +83,10 @@ export class ElementMeasurer {
 
   clear(): void {
     this.measuresByKey.clear();
+  }
+
+  private styleReadsAnyMeasure(style: PreparedStyle): boolean {
+    return [WIDTH_VARIABLES, OFFSET_VARIABLES, INK_VARIABLES].some((properties) => this.styleReadsAny(style, properties));
   }
 
   private styleReadsAny(style: PreparedStyle, properties: ReadonlyArray<string>): boolean {
@@ -101,6 +113,7 @@ export class ElementMeasurer {
       return profiler.time('ElementMeasurer.read', () => new ElementMeasures(
         this.styleReadsAny(style, WIDTH_VARIABLES) ? this.readWidths(inner) : new Map(),
         this.styleReadsAny(style, INK_VARIABLES) ? this.readLineInk(inner, segment) : new Map(),
+        this.styleReadsAny(style, OFFSET_VARIABLES) ? this.readWordOffsets(inner, segment) : new Map(),
       ));
     } finally {
       style.probeContainer.removeChild(host);
@@ -151,10 +164,33 @@ export class ElementMeasurer {
     return widthEmByElementId;
   }
 
+  /**
+   * A word split across embedding levels is several elements; the first
+   * one in the line's order stands for the word, as the start of it a
+   * reader sees first. A word or line that generates no element is left
+   * out.
+   */
+  private readWordOffsets(host: HTMLElement, segment: Segment): Map<string, number> {
+    const offsetEmByWordId = new Map<string, number>();
+    for (const line of segment.lines) {
+      const lineElement = this.elementById(host, line.id);
+      if (!lineElement) continue;
+      for (const word of line.words) {
+        const wordElement = this.elementById(lineElement, word.id);
+        if (wordElement) offsetEmByWordId.set(word.id, this.offsetReader.offsetEm(wordElement, lineElement));
+      }
+    }
+    return offsetEmByWordId;
+  }
+
+  private elementById(within: HTMLElement, elementId: string): HTMLElement | null {
+    return within.querySelector<HTMLElement>(`[${DataAttribute.ELEMENT_ID}="${CSS.escape(elementId)}"]`);
+  }
+
   private readLineInk(host: HTMLElement, segment: Segment): Map<string, GlyphInkExtents> {
     const inkByLineId = new Map<string, GlyphInkExtents>();
     for (const line of segment.lines) {
-      const element = host.querySelector<HTMLElement>(`[${DataAttribute.ELEMENT_ID}="${CSS.escape(line.id)}"]`);
+      const element = this.elementById(host, line.id);
       const ink = element ? this.inkReader.extentsEm(element) : null;
       if (ink) inkByLineId.set(line.id, ink);
     }

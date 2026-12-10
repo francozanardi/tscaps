@@ -1,10 +1,11 @@
 import type { ElementAnimation } from '@core/elements/domain/ElementAnimation';
 import type { ElementPlacement } from '@core/elements/domain/ElementPlacement';
 import type { ElementStyle } from '@core/elements/domain/ElementStyles';
+import type { FontFaceSlot } from '@core/fonts/domain/FontScript';
 import type { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 
-/** A field value as read: a number, a flag, or text (a font stack is read as its Latin face). */
-export type ReadoutValue = string | number | boolean;
+/** A field value as read: a number, a flag, text, or a map of active script slots to font faces. */
+export type ReadoutValue = string | number | boolean | Readonly<Record<string, string>>;
 
 /** One animation an element's part was given: the preset (null for told not to move) and the fields moved off its defaults. */
 export interface AnimationReadout {
@@ -38,10 +39,14 @@ export class ElementStyleReadout {
    * answer that already says them another way. Long inline data: URLs
    * in the CSS are described rather than repeated.
    */
-  of(style: ElementStyle | null, fieldsSaidElsewhere: ReadonlySet<string> = NO_FIELDS): ElementStyleReadoutRow | null {
+  of(
+    style: ElementStyle | null,
+    fieldsSaidElsewhere: ReadonlySet<string> = NO_FIELDS,
+    activeSlots?: ReadonlyArray<FontFaceSlot>,
+  ): ElementStyleReadoutRow | null {
     if (style === null) return null;
     const css = style.css.trim();
-    const fields = this.fieldsOf(style, fieldsSaidElsewhere);
+    const fields = this.fieldsOf(style, fieldsSaidElsewhere, activeSlots);
     const animations = this.animationsOf(style);
     const row: ElementStyleReadoutRow = {
       ...(css.length > 0 ? { css: this.format.text(css) } : {}),
@@ -62,9 +67,13 @@ export class ElementStyleReadout {
     };
   }
 
-  private fieldsOf(style: ElementStyle, fieldsSaidElsewhere: ReadonlySet<string>): Record<string, ReadoutValue> | null {
+  private fieldsOf(
+    style: ElementStyle,
+    fieldsSaidElsewhere: ReadonlySet<string>,
+    activeSlots?: ReadonlyArray<FontFaceSlot>,
+  ): Record<string, ReadoutValue> | null {
     const fields = Object.entries(style.fields ?? {}).filter(([id]) => !fieldsSaidElsewhere.has(id));
-    return fields.length === 0 ? null : Object.fromEntries(fields.map(([id, value]) => [id, this.format.value(value)]));
+    return fields.length === 0 ? null : Object.fromEntries(fields.map(([id, value]) => [id, this.format.value(value, activeSlots)]));
   }
 
   private animationsOf(style: ElementStyle): Record<string, AnimationReadout> | null {

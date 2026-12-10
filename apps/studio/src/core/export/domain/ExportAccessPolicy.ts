@@ -1,6 +1,8 @@
 import type { EditorState } from '@core/editor/domain/EditorState';
 
-export type PlanGatedExportFeature = 'translations';
+export type PlanGatedExportFeature = 'translations' | 'premium-templates';
+
+export type ExportOutputKind = 'video' | 'subtitles';
 
 export type ExportAccess =
   | { readonly available: true }
@@ -11,5 +13,5 @@ export type ExportAccess =
 
 /** Decides whether the editor's current output may leave the app. */
 export interface ExportAccessPolicy {
-  access(state: EditorState): ExportAccess;
+  access(state: EditorState, outputKind?: ExportOutputKind): ExportAccess;
 }

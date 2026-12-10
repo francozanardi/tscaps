@@ -61,6 +61,7 @@ export function VideoExportSettings({
   const confirmLabel = 'Export';
   const confirmDisabled = false;
   const confirmShowsPending = false;
+  const activeSoundtrackCodecs = soundtrackCodecs;
 
   const currentOption =
     activeCatalog.options.find((o) => sameResolution(o.resolution, activeResolution))
@@ -95,7 +96,7 @@ export function VideoExportSettings({
 
       {extraNotice}
 
-      <SoundtrackCodecNotice format={format} codecs={soundtrackCodecs} />
+      <SoundtrackCodecNotice format={format} codecs={activeSoundtrackCodecs} />
 
       <DisclosureSection
         title="Advanced options"

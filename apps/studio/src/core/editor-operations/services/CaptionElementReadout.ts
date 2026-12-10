@@ -4,7 +4,9 @@ import type { CaptionElement } from '@core/editor-operations/services/CaptionRef
 import type { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
 import type { ElementStyleReadout } from '@core/editor-operations/services/ElementStyleReadout';
 import type { ShownDecorationReader } from '@core/editor-operations/services/ShownDecorationReader';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import type { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
+import { APPLY_TIME_TAG_NAMES } from '@core/apply-time-rules/domain/ApplyTimeTag';
 
 /** Where a caption node sits: the sheet its section routes to, its segment, and its line and word where it is inside one. */
 interface CaptionPlace {
@@ -29,13 +31,16 @@ export class CaptionElementReadout {
     private readonly styles: ElementStyleReadout,
     private readonly format: ReadoutFormatter,
     private readonly decorations: ShownDecorationReader,
+    private readonly fonts: OperationFontResolver,
   ) {}
 
   /** Everything about `caption` in the captions shown in `state`, or null where they no longer hold it. */
   detail(caption: CaptionElement, state: EditorState): Record<string, unknown> | null {
     const place = state.document === null ? null : this.placeOf(state.document, caption);
     if (place === null) return null;
-    const style = this.styles.of(state.elementStyles.get(caption.id));
+    const sheet = state.sheets.find((each) => each.id === place.sheetId);
+    const activeSlots = this.fonts.slotsOfText(caption.text, sheet?.scripts.readsAsUrdu ?? false);
+    const style = this.styles.of(state.elementStyles.get(caption.id), undefined, activeSlots);
     return {
       ref: caption.ref,
       kind: caption.kind,
@@ -103,7 +108,8 @@ export class CaptionElementReadout {
   }
 
   private wordDetail(word: Word, state: EditorState): Record<string, unknown> {
-    const tags = [...word.semanticTags].map((tag) => tag.name);
+    // Apply-time tags only say how the template decided the caption; `rest` drops away when its lines are set by hand.
+    const tags = [...word.semanticTags].map((tag) => tag.name).filter((name) => !APPLY_TIME_TAG_NAMES.has(name));
     return {
       ...(word.speakerId === null ? {} : { speaker: word.speakerId }),
       ...(tags.length === 0 ? {} : { tags }),

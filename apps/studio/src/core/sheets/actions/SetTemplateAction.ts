@@ -1,7 +1,8 @@
+import type { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import type { EditorStore } from '@core/editor/store/EditorStore';
 import type { Template } from '@core/templates/domain/Template';
 import type { RecordTemplateUseAction } from '@core/templates/actions/RecordTemplateUseAction';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { Telemetry } from '@core/telemetry/domain/Telemetry';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
@@ -37,7 +38,8 @@ import { ORIGINAL_CAPTION_TRACK_ID } from '@core/translations/domain/CaptionTrac
  *
  * The words of the sheets that changed template have their template
  * tags set by the new one's modes, the person's own included, before the
- * captions are laid out again.
+ * captions are laid out again; once laid out, the new template's
+ * apply-time rules decide over those sheets' captions afresh.
  *
  * The sounds the old template played on the sheets' words go, and the
  * new template's are placed, once the captions are laid out under it.
@@ -47,13 +49,14 @@ import { ORIGINAL_CAPTION_TRACK_ID } from '@core/translations/domain/CaptionTrac
 export class SetTemplateAction {
   constructor(
     private readonly store: EditorStore,
-    private readonly refresh: RefreshDocumentAction,
+    private readonly layOut: RunApplyTimeRulesAction,
     private readonly recordTemplateUse: RecordTemplateUseAction,
     private readonly telemetry: Telemetry,
     private readonly linkedSheetsSync: LinkedSheetsSync,
     private readonly sheetElementResolver: SheetElementResolver,
     private readonly templateSoundPlacer: TemplateSoundPlacer,
     private readonly assignCaptionModes: AssignCaptionModesAction,
+    private readonly equality: StructuralEquality,
   ) {}
 
   execute(template: Template): void {
@@ -73,8 +76,9 @@ export class SetTemplateAction {
       behindActorOverrides: snap.behindActorOverrides.without(elementIds),
       frozenSegments: snap.frozenSegments.withoutStructurallyEdited(relaidOut),
     });
-    this.assignCaptionModes.execute(this.store, this.sheetsWithNewTemplate(snap.sheets, sheets));
-    this.refresh.execute();
+    const retemplated = this.sheetsWithNewTemplate(snap.sheets, sheets);
+    this.assignCaptionModes.execute(this.store, retemplated);
+    this.layOut.execute(this.store, retemplated);
     this.placeTemplateSounds(snap.sheets);
     this.recordTemplateUse.execute(template.metadata.id);
     this.captureTemplateSelected(template, fromTemplateId);
@@ -101,7 +105,7 @@ export class SetTemplateAction {
     const ids = new Set<string>();
     for (const sheet of after) {
       const previous = before.find((candidate) => candidate.id === sheet.id);
-      if (previous && !previous.splitsLike(sheet)) ids.add(sheet.id);
+      if (previous && !previous.splitsLike(sheet, this.equality)) ids.add(sheet.id);
     }
     return ids;
   }

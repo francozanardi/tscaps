@@ -1,13 +1,17 @@
 import type { Telemetry } from '@core/telemetry/domain/Telemetry';
 
-export type BulkTelemetryTarget = 'scenes' | 'words';
+/** What a selection mode picks: the transcript's scenes or words, the shots panel's shots or layers. */
+export type BulkTelemetryTarget = 'scenes' | 'words' | 'shots' | 'layers';
 
-export type BulkTelemetryAction = 'tags' | 'style' | 'sheet' | 'behind-actor' | 'visibility' | 'delete';
+export type BulkTelemetryAction =
+  | 'tags' | 'style' | 'sheet' | 'behind-actor' | 'visibility' | 'delete'
+  | 'camera' | 'graphic' | 'picture' | 'transition' | 'edit-together' | 'remove';
 
 /**
- * Reports what a transcript bulk-selection session was used for: one
- * event the first time each kind of action is applied, and one on the
- * way out carrying how many kinds that was.
+ * Reports what a selection mode was used for, in the transcript or the
+ * shots panel: one event on the way in, one the first time each kind of
+ * action is applied, and one on the way out carrying how many kinds
+ * that was.
  *
  * Each kind reports once per session because styling fans out on
  * every slider step, so a session spent on one colour would otherwise
@@ -25,8 +29,9 @@ export class BulkModeTelemetryReporter {
 
   constructor(private readonly telemetry: Telemetry) {}
 
-  entered(): void {
+  entered(target: BulkTelemetryTarget): void {
     this.reportedActions.clear();
+    this.telemetry.capture('bulk_mode_entered', { target });
   }
 
   actionApplied(target: BulkTelemetryTarget, action: BulkTelemetryAction, itemCount: number): void {

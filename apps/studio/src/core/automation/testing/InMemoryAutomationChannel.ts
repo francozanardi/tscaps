@@ -9,6 +9,8 @@ import type { AutomationChannel } from '@core/automation/domain/AutomationChanne
  */
 export class InMemoryAutomationChannel implements AutomationChannel {
   readonly answers: AutomationAnswer[] = [];
+  /** Every step reported, in order, under its call's id. */
+  readonly steps: Array<{ callId: number; step: string }> = [];
   /** Every `writeFile`, in order: which file, where, and how many bytes. */
   readonly writes: Array<{ fileId: string; position: number; length: number }> = [];
   private readonly files = new Map<string, Uint8Array>();
@@ -26,6 +28,10 @@ export class InMemoryAutomationChannel implements AutomationChannel {
   async answer(answer: AutomationAnswer): Promise<void> {
     this.answers.push(answer);
     for (const waiter of this.answered.splice(0)) waiter();
+  }
+
+  async reportStep(callId: number, step: string): Promise<void> {
+    this.steps.push({ callId, step });
   }
 
   /** Resolves once `count` answers have arrived. */

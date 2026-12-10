@@ -2,6 +2,7 @@ import { Document, NarrationPace, Section, Segment, Line, Word, Tag, TimeFragmen
 import type { TemplateReferenceResolver } from '@core/templates/domain/TemplateReferenceResolver';
 import type { ControlValue } from '@core/templates/domain/definition/ControlField';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
 import { TypographyConfigSerializer, type SerializedTypographyConfig } from '@core/sheets/services/TypographyConfigSerializer';
@@ -42,7 +43,7 @@ import { CaptionTrack } from '@core/translations/domain/CaptionTrack';
  * Bumping without registering a matching migration step will cause old
  * projects to fail to load with an explicit error.
  */
-export const PROJECT_SCHEMA_VERSION = 39;
+export const PROJECT_SCHEMA_VERSION = 41;
 
 export interface SerializedProject {
   readonly version: number;
@@ -128,6 +129,7 @@ interface SerializedSheet {
   readonly typographyConfig: SerializedTypographyConfig;
   readonly rotationConfig?: RotationConfig;
   readonly segmentSplitterConfigs: ReadonlyArray<SegmentSplitterConfig>;
+  readonly derivedTaggerConfigs?: ReadonlyArray<DerivedTaggerConfig>;
   readonly lineSplitterConfig: LineSplitterConfig;
   readonly modeLayouts?: ReadonlyArray<SheetModeLayout>;
   readonly alignmentConfig: AlignmentConfig;
@@ -501,6 +503,7 @@ export class ProjectSerializer {
       typographyConfig: this.typographyConfigSerializer.serialize(sheet.typographyConfig),
       rotationConfig: sheet.rotationConfig,
       segmentSplitterConfigs: sheet.segmentSplitterConfigs,
+      ...(sheet.derivedTaggerConfigs.length > 0 ? { derivedTaggerConfigs: sheet.derivedTaggerConfigs } : {}),
       lineSplitterConfig: sheet.lineSplitterConfig,
       ...(sheet.modeLayouts.length > 0 ? { modeLayouts: sheet.modeLayouts } : {}),
       alignmentConfig: sheet.alignmentConfig,
@@ -545,6 +548,9 @@ export class ProjectSerializer {
       typographyConfig: this.typographyConfigSerializer.deserialize(data.typographyConfig),
       rotationConfig: data.rotationConfig ?? ROTATION_DEFAULTS,
       segmentSplitterConfigs: data.segmentSplitterConfigs,
+      derivedTaggerConfigs: template.metadata.id !== data.templateId
+        ? template.derivedTaggerConfigs
+        : (data.derivedTaggerConfigs ?? []),
       lineSplitterConfig: data.lineSplitterConfig,
       modeLayouts: this.resolveModeLayouts(template, data),
       alignmentConfig: data.alignmentConfig,
@@ -575,10 +581,20 @@ export class ProjectSerializer {
    */
   private resolveModeLayouts(template: Template, data: SerializedSheet): SheetModeLayout[] {
     const stored = template.metadata.id === data.templateId ? data.modeLayouts ?? [] : [];
-    return template.modes.extra.map((mode) => stored.find((layout) => layout.tag === mode.tag) ?? {
-      tag: mode.tag,
-      segmentSplitterConfigs: mode.segmentSplitterConfigs,
-      lineSplitterConfig: mode.lineSplitter,
+    return template.modes.extra.map((mode) => {
+      const existing = stored.find((layout) => layout.tag === mode.tag);
+      if (existing) {
+        return {
+          ...existing,
+          derivedTaggerConfigs: existing.derivedTaggerConfigs ?? [],
+        };
+      }
+      return {
+        tag: mode.tag,
+        segmentSplitterConfigs: mode.segmentSplitterConfigs,
+        derivedTaggerConfigs: mode.derivedTaggerConfigs,
+        lineSplitterConfig: mode.lineSplitter,
+      };
     });
   }
 

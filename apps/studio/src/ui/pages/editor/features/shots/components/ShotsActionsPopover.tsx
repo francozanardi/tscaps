@@ -1,11 +1,12 @@
 import { forwardRef, useState } from 'react';
-import { ListChecks, MoreHorizontal, RotateCcw } from 'lucide-react';
+import { Layers, ListChecks, MoreHorizontal, RotateCcw } from 'lucide-react';
 import { Popover } from '@ui/_shared/components/Popover/Popover';
 import { PopoverHeader } from '@ui/_shared/components/Popover/PopoverHeader';
 import { usePopoverNav } from '@ui/_shared/components/Popover/usePopoverNav';
 import { Tooltip } from '@ui/_shared/components/Tooltip/Tooltip';
 
 interface ShotsActionsPopoverProps {
+  onSelectShots: () => void;
   /** Whether any shot shows a layer that can be picked. */
   hasLayers: boolean;
   onSelectLayers: () => void;
@@ -56,11 +57,15 @@ const TriggerButton = forwardRef<HTMLButtonElement>(function TriggerButton(props
   );
 });
 
-function MenuScreen({ hasLayers, onSelectLayers, canRecalculate, onRecalculate }: ShotsActionsPopoverProps) {
+function MenuScreen({ onSelectShots, hasLayers, onSelectLayers, canRecalculate, onRecalculate }: ShotsActionsPopoverProps) {
   const { close } = usePopoverNav();
   return (
     <div className={SCREEN_CLASS}>
       <PopoverHeader title="Shot actions" />
+      <button type="button" className={ACTION_BUTTON_CLASS} onClick={() => { close(); onSelectShots(); }}>
+        <ListChecks size={14} />
+        <span className="flex-1">Select shots</span>
+      </button>
       {hasLayers ? (
         <SelectLayersButton onClick={() => { close(); onSelectLayers(); }} />
       ) : (
@@ -88,7 +93,7 @@ function MenuScreen({ hasLayers, onSelectLayers, canRecalculate, onRecalculate }
 function SelectLayersButton({ onClick }: { onClick: (() => void) | null }) {
   return (
     <button type="button" className={ACTION_BUTTON_CLASS} disabled={onClick === null} onClick={onClick ?? undefined}>
-      <ListChecks size={14} />
+      <Layers size={14} />
       <span className="flex-1">Select layers</span>
     </button>
   );

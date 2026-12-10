@@ -97,19 +97,24 @@
           "cutAfterTag": "emphasis"
         }
       ],
+      "derivedTaggers": [
+        {
+          "type": "isolated-word",
+          "minLetters": 3,
+          "minSecondsOnScreen": 0.9,
+          "tagPriority": [
+            "emphasis",
+            "accent"
+          ],
+          "allowFirstWord": true,
+          "minSegmentWords": 4,
+          "pickBy": "spoken-duration",
+          "minLineChars": 3,
+          "maxEdgeSpreadEm": 0.15
+        }
+      ],
       "lineSplitter": {
-        "type": "isolated-word",
-        "minLetters": 3,
-        "minSecondsOnScreen": 0.9,
-        "tagPriority": [
-          "emphasis",
-          "accent"
-        ],
-        "allowFirstWord": true,
-        "minSegmentWords": 4,
-        "pickBy": "spoken-duration",
-        "minLineChars": 3,
-        "maxEdgeSpreadEm": 0.15
+        "type": "isolated-word"
       }
     }
   },

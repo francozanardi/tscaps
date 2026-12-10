@@ -58,6 +58,8 @@ export class TemplateFromSheetBuilder {
       null,
       sheet.template.sounds,
       this.modesOf(sheet),
+      sheet.derivedTaggerConfigs,
+      sheet.template.applyTimeRules,
     );
   }
 
@@ -69,7 +71,12 @@ export class TemplateFromSheetBuilder {
       extra: extra.map((mode) => {
         const layout = sheet.modeLayout(mode.tag);
         if (!layout) return mode;
-        return { ...mode, segmentSplitterConfigs: layout.segmentSplitterConfigs, lineSplitter: layout.lineSplitterConfig };
+        return {
+          ...mode,
+          segmentSplitterConfigs: layout.segmentSplitterConfigs,
+          derivedTaggerConfigs: layout.derivedTaggerConfigs,
+          lineSplitter: layout.lineSplitterConfig,
+        };
       }),
     };
   }

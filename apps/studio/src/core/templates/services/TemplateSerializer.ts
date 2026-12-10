@@ -10,6 +10,8 @@ import type { RenderingConfig } from '@core/templates/domain/definition/Renderin
 import { BRIEF_SCENE_MS_DEFAULT, type FeaturesConfig } from '@core/templates/domain/definition/FeaturesConfig';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
+import type { ApplyTimeRuleConfig } from '@core/apply-time-rules/domain/ApplyTimeRuleConfig';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { TypographyConfigSerializer, SerializedTypographyConfig } from '@core/sheets/services/TypographyConfigSerializer';
 import type { RotationConfig } from '@core/sheets/domain/RotationConfig';
@@ -35,6 +37,7 @@ export interface SerializedTemplate {
   readonly behindActor: SerializedBehindActorTemplateConfig;
   readonly effectConfigs: readonly EffectConfig[];
   readonly segmentSplitterConfigs: readonly SegmentSplitterConfig[];
+  readonly derivedTaggerConfigs?: readonly DerivedTaggerConfig[];
   readonly lineSplitter: LineSplitterConfig;
   readonly styleControls: readonly ControlField[];
   readonly variants: StyleVariants;
@@ -43,6 +46,7 @@ export interface SerializedTemplate {
   readonly fontStackIds?: readonly string[];
   readonly sounds?: readonly TemplateSound[];
   readonly modes?: TemplateModes;
+  readonly applyTimeRules?: readonly ApplyTimeRuleConfig[];
 }
 
 /**
@@ -79,12 +83,14 @@ export class TemplateSerializer {
       behindActor: this.behindActorTemplateConfigSerializer.serialize(template.behindActor),
       effectConfigs: template.effectConfigs,
       segmentSplitterConfigs: template.segmentSplitterConfigs,
+      ...(template.derivedTaggerConfigs.length > 0 ? { derivedTaggerConfigs: template.derivedTaggerConfigs } : {}),
       lineSplitter: template.lineSplitter,
       styleControls: template.styleControls,
       variants: template.variants,
       fontStackIds: template.fontStackIds,
       sounds: template.sounds,
       modes: template.modes,
+      ...(template.applyTimeRules.length > 0 ? { applyTimeRules: template.applyTimeRules } : {}),
       css: template.getCss(),
       filtersSvg: this.normaliseFiltersSvg(template.getFiltersSvg()),
     };
@@ -105,6 +111,12 @@ export class TemplateSerializer {
       data as Record<string, unknown>,
       TEMPLATE_RECORD_CURRENT_VERSION,
     ) as unknown as SerializedTemplate;
+    if (typeof migrated.css !== 'string') {
+      throw new Error('Template payload is missing a CSS string.');
+    }
+    if (migrated.filtersSvg !== null && migrated.filtersSvg !== undefined && typeof migrated.filtersSvg !== 'string') {
+      throw new Error('Template payload filtersSvg must be a string or null.');
+    }
     const filtersSvg = migrated.filtersSvg ?? '';
     return new Template(
       migrated.metadata,
@@ -127,6 +139,8 @@ export class TemplateSerializer {
       null,
       this.templateSoundReader.readStored(migrated.sounds),
       this.readModes(migrated.modes),
+      migrated.derivedTaggerConfigs ?? [],
+      this.readApplyTimeRules(migrated.applyTimeRules),
     );
   }
 
@@ -136,7 +150,22 @@ export class TemplateSerializer {
     if (typeof value !== 'object' || value === null) return BODY_ONLY_MODES;
     const modes = value as Partial<TemplateModes>;
     if (typeof modes.base?.label !== 'string' || !Array.isArray(modes.extra)) return BODY_ONLY_MODES;
-    return modes as TemplateModes;
+    return {
+      base: modes.base,
+      extra: modes.extra.map((mode) => ({
+        ...mode,
+        derivedTaggerConfigs: Array.isArray(mode.derivedTaggerConfigs) ? mode.derivedTaggerConfigs : [],
+      })),
+    };
+  }
+
+  // Saved before apply-time rules existed, a template runs none. A rule
+  // without a type is dropped; one this build cannot read throws when
+  // the rules run, as for a built-in template.
+  private readApplyTimeRules(value: unknown): readonly ApplyTimeRuleConfig[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter((rule): rule is ApplyTimeRuleConfig =>
+      typeof rule === 'object' && rule !== null && typeof (rule as { type?: unknown }).type === 'string');
   }
 
   private readFontStackIds(value: unknown): readonly string[] {

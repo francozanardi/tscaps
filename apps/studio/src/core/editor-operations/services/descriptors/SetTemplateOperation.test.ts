@@ -1,4 +1,5 @@
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import { CaptionModeAssigner } from '@core/caption-modes/services/CaptionModeAssigner';
 import { AssignCaptionModesAction } from '@core/caption-modes/actions/AssignCaptionModesAction';
 import { TagConditionParser } from '@tscaps/engine';
@@ -11,10 +12,15 @@ import { ActiveSheetEditRunner } from '@core/editor-operations/services/ActiveSh
 import { CaptionReflowDetector } from '@core/editor-operations/services/CaptionReflowDetector';
 import { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
 import { SheetRefResolver } from '@core/editor-operations/services/SheetRefResolver';
+import { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { SheetReadout } from '@core/editor-operations/services/SheetReadout';
 import { ElementStyleReadout } from '@core/editor-operations/services/ElementStyleReadout';
 import { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 import { TemplateSwitchReadout } from '@core/editor-operations/services/TemplateSwitchReadout';
+import { CaptionScripts } from '@core/fonts/domain/CaptionScripts';
+import { FontScriptClassifier } from '@core/fonts/services/FontScriptClassifier';
+import { ScriptRowResolver } from '@core/fonts/services/ScriptRowResolver';
+import { UserBlobsStore } from '@core/user-blobs/store/UserBlobsStore';
 import { SetTemplateOperation } from '@core/editor-operations/services/descriptors/SetTemplateOperation';
 import { CaptionOperationsTestProject } from '@core/editor-operations/testing/CaptionOperationsTestProject';
 import { SetActiveSheetAction } from '@core/sheets/actions/SetActiveSheetAction';
@@ -51,16 +57,22 @@ function operationOn(store: EditorStore, saved: ReadonlyArray<Template> = []): S
     new ActiveSheetEditRunner(store, new SetActiveSheetAction(store)),
     new SetTemplateAction(
       store,
-      project.inertRefresh(),
+      project.inertApplyTimeRules(),
       { execute: () => {} } as unknown as RecordTemplateUseAction,
       telemetry,
       new LinkedSheetsSync(new LinkedSheetsPropagationNotifier()),
       new DocumentSheetElementResolver(store),
       new TemplateSoundPlacer(new AudioClipDefaults(), new TagConditionParser()),
       new AssignCaptionModesAction(new CaptionModeAssigner(new ModeMatcherRegistry(new TagConditionParser()))),
+      new StructuralEquality(),
     ),
     new CaptionReflowDetector(),
-    new TemplateSwitchReadout(new SheetReadout(parser, new ElementStyleReadout(new ReadoutFormatter()), new ReadoutFormatter())),
+    new TemplateSwitchReadout(new SheetReadout(
+      parser,
+      new ElementStyleReadout(new ReadoutFormatter()),
+      new ReadoutFormatter(),
+      new OperationFontResolver(new UserBlobsStore([]), new ScriptRowResolver(new FontScriptClassifier())),
+    )),
   );
 }
 
@@ -129,6 +141,26 @@ describe('set_template', () => {
     expect(result.problems).toContainEqual({
       severity: 'warning',
       message: 'sheet:main is on loud now, which undid what had been set on it: lowercase on → off, verticalAlign top → bottom, primary-color #ffe600 → #ffffff.',
+    });
+  });
+
+  it('reports a custom non-Latin font undone by a template switch per script slot', async () => {
+    const base = project.sheet('main', plain);
+    const sinhala = base.with({
+      scripts: new CaptionScripts(null, new Set(), false, new Set([0x0d85])),
+      typographyConfig: {
+        ...base.typographyConfig,
+        fontStack: base.typographyConfig.fontStack.with('other', 'Gemunu Libre'),
+      },
+    });
+    const store = project.store([sinhala]);
+    store.patch({ availableTemplates: [plain, bold] });
+
+    const result = await operationOn(store).run({ template: 'bold' });
+
+    expect(result.problems).toContainEqual({
+      severity: 'warning',
+      message: 'sheet:main is on bold now, which undid what had been set on it: font (other) Gemunu Libre → sans-serif.',
     });
   });
 

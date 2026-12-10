@@ -21,6 +21,7 @@ import {
   type VideoFrameDecoderFactory,
   BaselineCssComposer,
   GlyphInkReader,
+  LayoutOffsetReader,
   LayoutWidthReader,
 } from '@tscaps/engine/advanced';
 import type { ErrorsModule } from '@bootstrap/wiring/errors';
@@ -28,6 +29,7 @@ import type { TelemetryModule } from '@bootstrap/wiring/telemetry';
 import { VideoEncoderProbeReporter } from '@core/export/services/VideoEncoderProbeReporter';
 import { SpriteSheetProbeReporter } from '@core/export/services/SpriteSheetProbeReporter';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import { EffectRegistry } from '@core/effect/services/EffectRegistry';
 
@@ -57,7 +59,9 @@ export type EngineModule = ReturnType<typeof bootEngine>;
  * `audioDecoder` (the browser-side implementation of the engine's
  * AudioDecoder port, shared by every consumer that needs PCM from a
  * media file), `layoutWidthReader` (how wide a caption element is
- * laid out, read the way the export reads it) and `glyphInkReader` (how
+ * laid out, read the way the export reads it), `layoutOffsetReader`
+ * (how far a word starts from the start of its line, read the same
+ * way) and `glyphInkReader` (how
  * far a caption line's glyphs reach from its baseline, read the same
  * way). All of them are here so
  * ui can consume them through `useEngine()` instead of value-importing
@@ -86,6 +90,7 @@ export interface EngineDependencies {
 export function bootEngine(deps: EngineDependencies) {
   const tagConditionParser = new TagConditionParser();
   const segmentSplitters = new SegmentSplitterRegistry(tagConditionParser);
+  const derivedTaggers = new DerivedTaggerRegistry(tagConditionParser);
   const lineSplitters = new LineSplitterRegistry(tagConditionParser);
   const effects = new EffectRegistry();
   const wordSplitter = new GraphemeWordSplitter();
@@ -126,11 +131,13 @@ export function bootEngine(deps: EngineDependencies) {
     documentEditor,
     svgFilterDefinitionsParser,
     segmentSplitters,
+    derivedTaggers,
     lineSplitters,
     effects,
     audioDecoder,
     audioMixCodecs: renderers.parts.audioMixCodecs,
     layoutWidthReader: new LayoutWidthReader(),
+    layoutOffsetReader: new LayoutOffsetReader(),
     glyphInkReader: new GlyphInkReader(),
     constants: {
       VIDEO_FRAME_LAYER_CLASS: CssClass.VIDEO_FRAME_LAYER,
@@ -150,6 +157,7 @@ export function bootEngine(deps: EngineDependencies) {
       LINE_INK_ASCENT_EM_VARIABLE: CssVariable.LINE_INK_ASCENT_EM,
       LINE_INK_DESCENT_EM_VARIABLE: CssVariable.LINE_INK_DESCENT_EM,
       WORD_WIDTH_EM_VARIABLE: CssVariable.WORD_WIDTH_EM,
+      WORD_OFFSET_EM_VARIABLE: CssVariable.WORD_OFFSET_EM,
     },
   };
 }

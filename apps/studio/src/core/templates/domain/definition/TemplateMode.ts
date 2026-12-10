@@ -1,5 +1,6 @@
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
 import type { ModeMatcherConfig } from '@core/caption-modes/domain/ModeMatcherConfig';
 import type { TemplateTagName } from '@core/tagging/domain/TagName';
 
@@ -11,15 +12,16 @@ export interface TemplateModeIdentity {
 
 /**
  * A look a template designs for some of its captions, beside the body
- * every other caption gets: its own way of cutting captions and of
- * breaking their lines. The words in it carry `tag`, which the
- * `matchers` set when the template is applied and the person can change
- * by hand; the template's stylesheet styles them through it.
+ * every other caption gets: its own way of cutting captions, running
+ * derived taggers, and breaking their lines. The words in it carry `tag`,
+ * which the `matchers` set when the template is applied and the person
+ * can change by hand; the template's stylesheet styles them through it.
  */
 export interface TemplateMode extends TemplateModeIdentity {
   readonly tag: TemplateTagName;
   readonly matchers: readonly ModeMatcherConfig[];
   readonly segmentSplitterConfigs: readonly SegmentSplitterConfig[];
+  readonly derivedTaggerConfigs: readonly DerivedTaggerConfig[];
   readonly lineSplitter: LineSplitterConfig;
 }
 

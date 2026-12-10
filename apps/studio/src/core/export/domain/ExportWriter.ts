@@ -1,9 +1,10 @@
 import type { OutputFormat, RenderOutputChunk } from '@tscaps/engine';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 
 /**
  * Destination for the encoded bytes of an export. The consumer hands
  * {@link stream} to the renderer; the writer routes those bytes to its
- * underlying medium (a user-picked disk file, OPFS, etc.).
+ * underlying medium (OPFS, memory, a program's channel).
  *
  * Lifecycle is single-shot: {@link open} once, render, then either
  * {@link finalize} or {@link abort}, then {@link dispose}.
@@ -12,13 +13,11 @@ export interface ExportWriter {
   open(format: OutputFormat): Promise<void>;
   stream(): WritableStream<RenderOutputChunk>;
   /**
-   * Returns the file the caller should hand to a browser download when
-   * the writer kept the bytes inside the app (e.g. staged on OPFS).
-   * `null` when the writer already delivered the output to its final
-   * location during the render (e.g. wired straight to the user's
-   * chosen disk file) and no further user-visible step is needed.
+   * Finishes the file and says where it is: already where it belongs,
+   * or held by the app for the caller to hand to a browser download
+   * (e.g. staged on OPFS). Rejects only when no file could be had at all.
    */
-  finalize(): Promise<File | null>;
+  finalize(): Promise<ExportDelivery>;
   abort(): Promise<void>;
   dispose(): void;
 }

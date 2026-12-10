@@ -6,13 +6,15 @@ export enum StructureTag {
   LAST_WORD_IN_SEGMENT = 'last-word-in-segment',
   FIRST_WORD_IN_LINE = 'first-word-in-line',
   LAST_WORD_IN_LINE = 'last-word-in-line',
+  /** A word picked to stand apart on its own line. */
+  ISOLATED_WORD = 'isolated-word',
 
   // Line-level
   FIRST_LINE_IN_SECTION = 'first-line-in-section',
   LAST_LINE_IN_SECTION = 'last-line-in-section',
   FIRST_LINE_IN_SEGMENT = 'first-line-in-segment',
   LAST_LINE_IN_SEGMENT = 'last-line-in-segment',
-  /** A line a line splitter set apart to hold one word on its own. */
+  /** A line holding a single word marked `ISOLATED_WORD`. */
   ISOLATED_LINE = 'isolated-line',
 
   // Segment-level

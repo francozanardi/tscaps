@@ -1,3 +1,4 @@
+import { NO_GRAPHIC_ASSETS } from '@core/graphics/domain/GraphicAssets';
 import type { Graphic } from '@core/graphics/domain/Graphic';
 import type { GraphicPlayerFactory } from '@core/graphics/domain/GraphicPlayerFactory';
 
@@ -29,6 +30,7 @@ export class GraphicFilmstripRecorder {
       { widthPx, heightPx, fps, seed: 1, durationSec, params },
       () => undefined,
       BOX_SIZE,
+      NO_GRAPHIC_ASSETS,
     );
     const frames: ImageBitmap[] = [];
     try {

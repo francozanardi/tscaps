@@ -28,7 +28,7 @@ const LAST_PAINTED_FRAME_SEC = 1 / 60;
  * video was doing, since the user asked for this element by name, and
  * it is also the way back to an element off screen.
  *
- * Null for several layers edited together, which have no one stretch.
+ * Null for several layers or shots edited together, which have no one stretch.
  * What plays is read when it is asked for, so an edit just made is what
  * plays.
  */
@@ -42,7 +42,8 @@ export function useInspectedElementPlay(element: InspectedElement | null): Inspe
 
   const rangeOf = useCallback((target: InspectedElement): { startSec: number; endSec: number } | null => {
     switch (target.kind) {
-      case 'shot-layers': return null;
+      case 'shot-layers':
+      case 'shots': return null;
       case 'shot-layer':
       case 'shot': {
         const { shots, video } = store.snapshot();
@@ -55,7 +56,7 @@ export function useInspectedElementPlay(element: InspectedElement | null): Inspe
   }, [store, resolver, media, timeMap]);
 
   return useMemo(() => {
-    if (element === null || element.kind === 'shot-layers') return null;
+    if (element === null || element.kind === 'shot-layers' || element.kind === 'shots') return null;
     return {
       label: `Play ${element.kindLabel.toLowerCase()}`,
       play: () => {

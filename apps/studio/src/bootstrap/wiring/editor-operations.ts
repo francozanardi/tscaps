@@ -19,6 +19,7 @@ import { EditorOperationRunner } from '@core/editor-operations/services/EditorOp
 import { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
 import { ElementStyleReadout } from '@core/editor-operations/services/ElementStyleReadout';
 import { GraphicReadout } from '@core/editor-operations/services/GraphicReadout';
+import { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 import { SheetCssWriteChecker } from '@core/editor-operations/services/SheetCssWriteChecker';
 import { SheetReadout } from '@core/editor-operations/services/SheetReadout';
@@ -105,6 +106,9 @@ import { SetTransitionOperation } from '@core/editor-operations/services/descrip
 import { ShotCameraSounds } from '@core/shots/domain/ShotCameraSounds';
 import { ShotLayerBoxShape } from '@core/shots/domain/ShotLayerBoxShape';
 import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
+import { FontScriptClassifier } from '@core/fonts/services/FontScriptClassifier';
+import { ScriptRowResolver } from '@core/fonts/services/ScriptRowResolver';
+import type { UserBlobsStore } from '@core/user-blobs/store/UserBlobsStore';
 import { BUILTIN_TEMPLATE_ASSETS } from '@core/templates/infrastructure/BuiltinTemplateAssets';
 import type { OriginalCaptionTrackReader } from '@core/translations/services/OriginalCaptionTrackReader';
 import type { AudioMixModule } from '@bootstrap/wiring/audio-mix';
@@ -123,6 +127,7 @@ import type { RenderingModule } from '@bootstrap/wiring/rendering';
 import type { SheetsModule } from '@bootstrap/wiring/sheets';
 import type { ShotsModule } from '@bootstrap/wiring/shots';
 import type { UserTemplatesModule } from '@bootstrap/wiring/user-templates';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
 
 export interface EditorOperationsDependencies {
   readonly store: EditorStore;
@@ -140,6 +145,8 @@ export interface EditorOperationsDependencies {
   readonly outputFrame: OutputFrameModule;
   readonly cuts: CutsModule;
   readonly personSegmentation: PersonSegmentationModule;
+  readonly templateAccessPolicy: TemplateAccessPolicy;
+  readonly userBlobs: UserBlobsStore;
 }
 
 export type EditorOperationsModule = ReturnType<typeof bootEditorOperations>;
@@ -154,6 +161,7 @@ export function bootEditorOperations(deps: EditorOperationsDependencies) {
   const parser = new EditorRefParser();
   const audioLevels = new AudioLevelsReader(store, deps.cuts.services.waveformExtractor);
   const format = new ReadoutFormatter();
+  const fontResolver = new OperationFontResolver(deps.userBlobs, new ScriptRowResolver(new FontScriptClassifier()));
   const captionRefs = new CaptionRefResolver(store, parser);
   const sheetRefs = new SheetRefResolver(store, parser);
   const shotRefs = new ShotRefResolver(store, deps.shots.services.materializer, parser);
@@ -174,8 +182,8 @@ export function bootEditorOperations(deps: EditorOperationsDependencies) {
   const soundReadout = new SoundClipReadout(deps.audioMix.services.timing, deps.media.assets, deps.audioMix.services.builtinSounds, deps.originalCaptions, parser, format);
   const shownDecorations = new ShownDecorationReader(deps.sheets.decorationFilter);
   const captionMarks = new CaptionMarks();
-  const captionReadout = new CaptionElementReadout(parser, styleReadout, format, shownDecorations);
-  const sheetReadout = new SheetReadout(parser, styleReadout, format);
+  const captionReadout = new CaptionElementReadout(parser, styleReadout, format, shownDecorations, fontResolver);
+  const sheetReadout = new SheetReadout(parser, styleReadout, format, fontResolver);
   const templateSwitches = new TemplateSwitchReadout(sheetReadout);
   const graphicSanitizer = new GraphicSanitizer();
   const graphicFields = new GraphicFieldsCheck(graphicSanitizer);
@@ -195,12 +203,12 @@ export function bootEditorOperations(deps: EditorOperationsDependencies) {
   const pictureArea = new ShotPictureArea(deps.rendering.animationCatalog);
   const aimPoint = new ShotAimPoint();
   const operations: EditorOperation[] = [
-    new GetProjectOperation(store, shotRefs, shotReadout, soundReadout, deps.originalCaptions, parser, format),
+    new GetProjectOperation(store, shotRefs, shotReadout, soundReadout, deps.originalCaptions, parser, fontResolver, format),
     new GetTranscriptOperation(store, format, shownDecorations, new TranscriptTextReadout(format), new CaptionLineReadout(parser, format, captionMarks), new CaptionRowReadout(parser, format, captionMarks)),
     new GetAudioOperation(store, audioLevels, parser, format),
     new GetTakesOperation(store, shotRefs, deps.personSegmentation.pictureChangeReader, new EditTakes(), parser, format),
-    new GetElementOperation(store, parser, captionRefs, shotRefs, sheetRefs, captionReadout, layerReadout, shotReadout, sheetReadout, soundReadout, cssReads),
-    new ListCatalogOperation(store, deps.userTemplates.store, BUILTIN_TEMPLATE_ASSETS, animationPresets, deps.shots.services.graphicPresets, graphicReadout, deps.audioMix.services.builtinSounds, deps.media.assets, deps.colorGrade.looks, format),
+    new GetElementOperation(store, parser, captionRefs, shotRefs, sheetRefs, captionReadout, layerReadout, shotReadout, sheetReadout, soundReadout, cssReads, deps.templateAccessPolicy),
+    new ListCatalogOperation(store, deps.userTemplates.store, BUILTIN_TEMPLATE_ASSETS, animationPresets, deps.shots.services.graphicPresets, graphicReadout, deps.audioMix.services.builtinSounds, deps.media.assets, deps.colorGrade.looks, fontResolver, format),
     new SetTemplateOperation(
       sheetRefs,
       store,
@@ -231,16 +239,16 @@ export function bootEditorOperations(deps: EditorOperationsDependencies) {
     new SetCaptionEffectsOperation(store, parser, sheetRefs, activeSheetEdits, deps.sheets.actions.style.updateEffects),
     new SetStyleControlsOperation(
       sheetRefs, store, parser, activeSheetEdits, deps.sheets.actions.style.updateControl,
-      new FontStackLibrary(), deps.refresh, reflow,
+      new FontStackLibrary(), fontResolver, deps.refresh, reflow,
     ),
     new SetCaptionTypographyOperation(
-      sheetRefs, store, parser, new FontStackLibrary(), activeSheetEdits,
+      sheetRefs, store, parser, fontResolver, activeSheetEdits,
       deps.sheets.actions.style.updateTypography, deps.sheets.actions.style.updateVariant, deps.refresh, reflow,
     ),
     new SetCaptionPositionOperation(sheetRefs, parser, deps.sheets.actions.style.updateAlignment, deps.sheets.actions.style.updateRotation),
     new SetSheetCssOperation(
       sheetRefs, store, parser, activeSheetEdits, deps.sheets.actions.style.updateSheetCssOverride,
-      deps.sheets.actions.style.updateSheetFiltersSvgOverride, deps.refresh, sheetCssChecker, reflow,
+      deps.sheets.actions.style.updateSheetFiltersSvgOverride, deps.refresh, sheetCssChecker, reflow, deps.templateAccessPolicy,
     ),
     new SetElementCssOperation(captionRefs, shotRefs, deps.elements.actions.setCss, deps.shots.actions.setLayerCss, deps.elements.services.cssValidator, cssGate, cssReads),
     new SetElementAnimationOperation(
@@ -261,7 +269,7 @@ export function bootEditorOperations(deps: EditorOperationsDependencies) {
     ),
     new SetSegmentsHiddenOperation(captionRefs, store, deps.captions.actions.segments.setHidden),
     new SetCaptionElementStyleOperation(
-      captionRefs, scenes, store, deps.elements.services.styledElementCatalog, new FontStackLibrary(),
+      captionRefs, scenes, store, deps.elements.services.styledElementCatalog, new FontStackLibrary(), fontResolver,
       deps.elements.services.cssControlledFieldFinder, deps.elements.actions.setField, deps.elements.actions.setPlacement,
       new FieldShadowingDeclarations(new CssFragmentParser(new CssMinifier())), deps.elements.actions.setCss,
     ),

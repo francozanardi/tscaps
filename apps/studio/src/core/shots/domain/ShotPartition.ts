@@ -6,7 +6,7 @@ import { PICTURE_LAYER_PLACEMENT } from '@core/shots/domain/PictureLayerPlacemen
 import type { Shot } from '@core/shots/domain/Shot';
 import type { ShotFollow } from '@core/shots/domain/ShotFollow';
 import { ShotFollowSanitizer } from '@core/shots/domain/ShotFollowSanitizer';
-import type { ShotLayer } from '@core/shots/domain/ShotLayer';
+import type { ShotGraphicLayer, ShotLayer } from '@core/shots/domain/ShotLayer';
 import { ShotLayerLayoutFields, type ShotLayerLayoutValues } from '@core/shots/domain/ShotLayerLayoutFields';
 import type { ShotLayerPlacement } from '@core/shots/domain/ShotLayerPlacement';
 import { ShotLayerPlacementSanitizer } from '@core/shots/domain/ShotLayerPlacementSanitizer';
@@ -262,11 +262,6 @@ export class ShotPartition {
     return this.shots.length > 1 && run.length === this.shots.length;
   }
 
-  /** The layers showing over the whole video, bottom to top: the files, then the graphics. */
-  wholeVideoLayers(): ReadonlyArray<ShotLayer> {
-    return (this.shots[0]?.layers ?? []).filter((layer) => this.showsOverWholeVideo(layer.id));
-  }
-
   /**
    * The layers showing on the shot `shotId` that an earlier shot holds,
    * bottom to top: the files in the order of their shots, then the
@@ -310,9 +305,9 @@ export class ShotPartition {
     return this.shots.some((shot) => shot.layers.some((layer) => 'graphic' in layer));
   }
 
-  /** The files some shot's layer names. */
+  /** The files some shot's layer names: a file layer's own, and those its graphics are handed. */
   mediaIdsInUse(): ReadonlySet<string> {
-    return new Set(this.shots.flatMap((shot) => shot.layers.flatMap((layer) => ('mediaId' in layer ? [layer.mediaId] : []))));
+    return new Set(this.shots.flatMap((shot) => shot.layers.flatMap((layer) => ShotPartition.mediaIdsOf(layer))));
   }
 
   /**
@@ -507,6 +502,29 @@ export class ShotPartition {
     const through = this.shots[first]!.videoThroughShotId;
     const last = through === undefined ? first : this.shots.findIndex((shot) => shot.id === through);
     return this.shots.slice(first, last + 1);
+  }
+
+  /**
+   * The shots named by `shotIds` that the partition holds, in its order,
+   * gathered into stretches of consecutive shots: shots 1, 2 and 4 make
+   * two, 1–2 and 4. An id named twice counts once.
+   */
+  stretchesOf(shotIds: Iterable<string>): ReadonlyArray<ReadonlyArray<Shot>> {
+    const named = new Set(shotIds);
+    const stretches: Shot[][] = [];
+    let current: Shot[] | null = null;
+    for (const shot of this.shots) {
+      if (!named.has(shot.id)) {
+        current = null;
+        continue;
+      }
+      if (current === null) {
+        current = [];
+        stretches.push(current);
+      }
+      current.push(shot);
+    }
+    return stretches;
   }
 
   /**
@@ -722,10 +740,16 @@ export class ShotPartition {
     return new ShotPartition(this.shots, this.maxShotSec, this.lastEdited, styles);
   }
 
-  /** Takes away every layer naming `mediaId`. The same partition when none does. */
+  /**
+   * Takes away every file layer naming `mediaId`, and the file from every
+   * graphic handed it, the graphic staying. The same partition when none
+   * names it.
+   */
   withoutMedia(mediaId: string): ShotPartition {
     if (!this.mediaIdsInUse().has(mediaId)) return this;
-    return this.filterLayers((layer) => !('mediaId' in layer) || layer.mediaId !== mediaId);
+    return this
+      .filterLayers((layer) => !('mediaId' in layer) || layer.mediaId !== mediaId)
+      .mapLayers((layer) => ('graphic' in layer ? ShotPartition.withoutGraphicAsset(layer, mediaId) : layer));
   }
 
   /**
@@ -777,6 +801,18 @@ export class ShotPartition {
       && first.inSec === second.inSec
       && first.outSec === second.outSec
       && first.loop === second.loop;
+  }
+
+  private static mediaIdsOf(layer: ShotLayer): ReadonlyArray<string> {
+    if ('mediaId' in layer) return [layer.mediaId];
+    return Object.values(layer.graphic.assets).map((asset) => asset.mediaId);
+  }
+
+  private static withoutGraphicAsset(layer: ShotGraphicLayer, mediaId: string): ShotGraphicLayer {
+    const assets = Object.entries(layer.graphic.assets);
+    const kept = assets.filter(([, asset]) => asset.mediaId !== mediaId);
+    if (kept.length === assets.length) return layer;
+    return { ...layer, graphic: { ...layer.graphic, assets: Object.fromEntries(kept) } };
   }
 
   private mapLayers(map: (layer: ShotLayer) => ShotLayer): ShotPartition {

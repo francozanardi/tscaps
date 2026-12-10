@@ -120,8 +120,9 @@ function LineEditItemImpl({ doc, segment, line, lineIdx, segIdx, isLastLine, isF
               onCommitTime={(start, end) => onEditWordTime(word.id, start, end)}
               onCommitTags={(names) => onEditWordTags(word.id, names)}
               onAddLineBreakAfter={() => onApplyStructureEdit(documentEditor.splitLineAfterWord(doc, segIdx, lineIdx, wordIdx))}
-              onJoinWithNextLine={wordIdx === line.words.length - 1 && !isLastLine
-                ? () => onApplyStructureEdit(documentEditor.mergeLineWithNext(doc, segIdx, lineIdx))
+              // A one-word line joined with the next is the same edit as moving its word down: offer only the move.
+              onJoinWithNextLine={wordIdx === line.words.length - 1 && !isLastLine && line.words.length > 1
+                ?() => onApplyStructureEdit(documentEditor.mergeLineWithNext(doc, segIdx, lineIdx))
                 : undefined}
               onAddWordAfter={() => {
                 const wordId = onInsertWord(segIdx, lineIdx, wordIdx);

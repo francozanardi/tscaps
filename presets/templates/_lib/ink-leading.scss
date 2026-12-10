@@ -12,6 +12,13 @@
  * `--line-ink-descent-em`) and trims each line's box to its cap height
  * and its baseline with `text-box`. A browser without `text-box` keeps
  * whatever spacing the template set before including it.
+ *
+ * When a stack contains an `.isolated-line` (a display word several times
+ * larger than the supporting lines), both gaps around it live on the
+ * supporting lines — the bottom margin of the line above and the top
+ * margin of the line below — so any `em` term inside `$gap` (such as
+ * `--tscaps-line-spacing`) resolves against the same supporting size on
+ * both sides rather than scaling up on the display word.
  */
 @mixin ink-leading($gap) {
   @supports (text-box: trim-both cap alphabetic) {
@@ -19,8 +26,12 @@
     margin-top: calc(var(--line-ink-ascent-em, 0.72) * 1em - 1cap);
     margin-bottom: calc(var(--line-ink-descent-em, 0.2) * 1em);
 
-    &:not(.first-line-in-segment) {
+    &:not(.first-line-in-segment):not(.isolated-line) {
       margin-top: calc(var(--line-ink-ascent-em, 0.72) * 1em - 1cap + #{$gap});
+    }
+
+    &:has(+ .isolated-line) {
+      margin-bottom: calc(var(--line-ink-descent-em, 0.2) * 1em + #{$gap});
     }
   }
 }

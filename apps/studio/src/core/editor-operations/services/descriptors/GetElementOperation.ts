@@ -14,6 +14,10 @@ import type { ShotLayerReadout } from '@core/editor-operations/services/ShotLaye
 import type { ShotReadout } from '@core/editor-operations/services/ShotReadout';
 import type { ShotRefResolver } from '@core/editor-operations/services/ShotRefResolver';
 import type { SoundClipReadout } from '@core/editor-operations/services/SoundClipReadout';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
+
+const RESTRICTED_CODE_READ_MESSAGE =
+  'This template does not allow reading its CSS or SVG filters. You can still read and edit its typography, style controls, position, effects, and motion.';
 
 /**
  * `get_element`: what one element is and the style it carries of its
@@ -50,6 +54,7 @@ export class GetElementOperation implements EditorOperation {
     private readonly sheetReadout: SheetReadout,
     private readonly soundReadout: SoundClipReadout,
     private readonly cssReads: ElementCssReads,
+    private readonly templateAccessPolicy: TemplateAccessPolicy,
   ) {}
 
   async run(input: unknown): Promise<OperationResult> {
@@ -104,6 +109,9 @@ export class GetElementOperation implements EditorOperation {
   private sheetElement(element: string, include: ReadonlyArray<SheetCodePart>): OperationResult {
     const resolved = this.sheets.resolve(element);
     if (!resolved.ok) return this.refused([resolved.problem]);
+    if (include.length > 0 && !this.templateAccessPolicy.canAccessCode(resolved.value.template)) {
+      return this.refusedFor(element, RESTRICTED_CODE_READ_MESSAGE);
+    }
     return this.answered({ ...this.sheetReadout.detail(resolved.value, this.store.snapshot()), ...this.sheetReadout.codeOf(resolved.value, include) });
   }
 

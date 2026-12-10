@@ -98,6 +98,40 @@ export class Project {
     );
   }
 
+  /**
+   * Copy of this project carrying a different document for the caption
+   * track being edited, the sheets that style it unchanged.
+   */
+  withDocument(document: Document): Project {
+    return new Project(
+      this.id,
+      this.name,
+      this.createdAt,
+      this.updatedAt,
+      this.video,
+      this.videoLayout,
+      document,
+      this.sheets,
+      this.activeSheetId,
+      this.behindActorOverrides,
+      this.frozenSegments,
+      this.elementStyles,
+      this.decorationOverrides,
+      this.cuts,
+      this.shots,
+      this.outputFrame,
+      this.colorGrade,
+      this.thumbnail,
+      this.captionTracks.map((track) =>
+        track.id === this.activeCaptionTrackId ? track.with({ document }) : track,
+      ),
+      this.activeCaptionTrackId,
+      this.audio,
+      this.pictureChangesSec,
+      this.reviewNotes,
+    );
+  }
+
   /** The caption track being edited, or `null` for a project saved before tracks existed. */
   activeCaptionTrack(): CaptionTrack | null {
     return this.captionTracks.find((track) => track.id === this.activeCaptionTrackId) ?? null;

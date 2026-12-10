@@ -1,8 +1,12 @@
+import type { VideoConversionReason } from '@core/videos/domain/VideoConversionReason';
+
 /**
  * A conversion put to the reader before it starts, for a video this
- * browser cannot decode.
+ * browser cannot decode or one whose picture and sound would drift
+ * apart as the editor reads it.
  */
 export interface VideoConversionOffer {
+  readonly reason: VideoConversionReason;
   /** What the conversion is expected to take; `null` when the video could not be read for an estimate. */
   readonly estimatedSeconds: number | null;
   /**

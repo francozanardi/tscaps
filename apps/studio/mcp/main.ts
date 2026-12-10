@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -6,6 +7,7 @@ import type { EditorBuild } from '@mcp/domain/EditorBuild';
 import type { ListedOperation } from '@mcp/domain/ListedOperation';
 import { AutomationRelay } from '@mcp/infrastructure/AutomationRelay';
 import { BrowserLauncherChooser } from '@mcp/infrastructure/BrowserLauncherChooser';
+import { BrowserProfileFolder } from '@mcp/infrastructure/BrowserProfileFolder';
 import { BuiltEditorLocator } from '@mcp/infrastructure/BuiltEditorLocator';
 import { ChromiumExecutableFinder } from '@mcp/infrastructure/ChromiumExecutableFinder';
 import { FileDestinations } from '@mcp/infrastructure/FileDestinations';
@@ -87,7 +89,8 @@ async function serve(build: EditorBuild, listed: ReadonlyArray<ListedOperation>)
   const files = new FileDestinations();
   const media = new MediaShelf();
   const server = new LoopbackEditorServer(build, token, relay, files, media, PREFERRED_PORT);
-  const launcher = new BrowserLauncherChooser(new ChromiumExecutableFinder(process.platform, process.env), process.platform, process.env).choose({
+  const profileFolder = new BrowserProfileFolder(process.platform, process.env, os.homedir()).path();
+  const launcher = new BrowserLauncherChooser(new ChromiumExecutableFinder(process.platform, process.env), process.platform, process.env, profileFolder).choose({
     headless: options.headless,
     executable: options.browser ?? null,
     extraArgs: options['browser-arg'],

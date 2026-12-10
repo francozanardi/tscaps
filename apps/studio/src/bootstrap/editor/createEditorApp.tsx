@@ -59,6 +59,7 @@ import {
   bootUserTemplates,
   buildUserTemplatesIndexedDbStoreDefinition,
 } from '@bootstrap/wiring/user-templates';
+import { UserTemplatesStore } from '@core/user-templates/store/UserTemplatesStore';
 import { bootAssetLibrary } from '@bootstrap/wiring/asset-library';
 import { bootShortcuts } from '@bootstrap/wiring/shortcuts';
 import { bootEditorOperations } from '@bootstrap/wiring/editor-operations';
@@ -191,6 +192,7 @@ async function bootAndBuildEditorTree(
   if (profilingEnabled) setupProfiler();
 
 
+  const userTemplatesStore = new UserTemplatesStore([]);
   const routing = bootRouting({
     pathPrefix: '',
   });
@@ -223,8 +225,10 @@ async function bootAndBuildEditorTree(
   });
   const userTemplates = await bootUserTemplates({
     indexedDb: utils.indexedDb,
+    fileDownloader: utils.fileDownloader,
     engine,
     templates,
+    store: userTemplatesStore,
     templateSupportChecker: browserSupport.templateSupportChecker,
     telemetry,
   });
@@ -279,6 +283,8 @@ async function bootAndBuildEditorTree(
     store: editor.store,
     deriver: editor.deriver,
     refresh: editor.refresh,
+    runApplyTimeRules: editor.runApplyTimeRules,
+    applyTimeTags: editor.applyTimeTags,
     telemetry,
   });
   const elements = bootElements({
@@ -428,6 +434,7 @@ async function bootAndBuildEditorTree(
   const sheets = bootSheets({
     store: editor.store,
     refresh: editor.refresh,
+    runApplyTimeRules: editor.runApplyTimeRules,
     deriver: editor.deriver,
     templates,
     telemetry,
@@ -482,6 +489,8 @@ async function bootAndBuildEditorTree(
     outputFrame,
     cuts,
     personSegmentation,
+    templateAccessPolicy: templates.accessPolicy,
+    userBlobs: userBlobs.store,
   });
   const preprocessingProgressStore = buildPreprocessingProgressStore();
   const transcription = bootTranscription({
@@ -506,7 +515,7 @@ async function bootAndBuildEditorTree(
     readSubtitleFile: transcription.actions.readSubtitleFile,
     audioLengthPolicy,
     runTaggers: tagging.actions.runTaggers,
-    refresh: editor.refresh,
+    runApplyTimeRules: editor.runApplyTimeRules,
     deriver: editor.deriver,
     preview,
     videos,
@@ -564,6 +573,8 @@ async function bootAndBuildEditorTree(
     exportWriters: exports.services.writerFactory,
     loadVideo: videos.actions.load,
     preprocessVideo: preprocessing.actions.preprocessVideo,
+    preprocessingProgress: preprocessing.progressStore,
+    conversionOffers: preprocessing.conversionOfferStore,
     saveProject: projects.actions.save,
     projectFiles: projects.fileEncoder,
     reframe: {

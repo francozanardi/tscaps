@@ -1,9 +1,11 @@
-import { memo, useCallback, useMemo, useState } from 'react';
-import { AlertCircle, BookmarkPlus, CheckCircle2, Loader2, Save } from 'lucide-react';
+import { memo, useCallback, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { AlertCircle, CheckCircle2, Loader2, Upload } from 'lucide-react';
 import type { Template } from '@core/templates/domain/Template';
 import type { TemplateLibraryView } from '@core/templates/store/TemplateLibraryStore';
+import { MAX_USER_TEMPLATES } from '@core/user-templates/domain/UserTemplate';
 import { TemplateSelector } from '@ui/pages/editor/components/template/TemplateSelector';
 import { AiTagsMissingWarning } from '@ui/pages/editor/components/template/AiTagsMissingWarning';
+import { TemplateSaveMenu } from '@ui/pages/editor/components/template/TemplateSaveMenu';
 import { EditorTab, type SheetScope } from '@ui/pages/editor/components/sidebar/tabs/EditorTab';
 import { Tooltip } from '@ui/_shared/components/Tooltip/Tooltip';
 import { PromptDialog } from '@ui/_shared/components/Dialog/PromptDialog';
@@ -11,6 +13,11 @@ import { ConfirmDialog } from '@ui/_shared/components/Dialog/ConfirmDialog';
 import { Toast, TOAST_AUTO_DISMISS_MS } from '@ui/_shared/components/Toast/Toast';
 import { useSheets } from '@ui/_shared/contexts/modules/SheetsContext';
 import { useUserTemplates } from '@ui/_shared/contexts/modules/UserTemplatesContext';
+import { useTemplateAccess } from '@ui/_shared/hooks/useTemplateAccess';
+
+const HEADER_BUTTON_CLASS =
+  'inline-flex items-center justify-center w-8 h-8 rounded-xs bg-transparent border-none text-fg-faint cursor-pointer ' +
+  'transition-colors duration-quick ease-standard hover:text-fg-secondary focus-visible:outline-none focus-visible:text-fg-secondary';
 
 const MODERN_MISSING_TAGS_ADORNMENTS = { modern: <AiTagsMissingWarning /> } as const;
 
@@ -20,18 +27,18 @@ interface TemplatesTabProps {
   library: TemplateLibraryView;
 }
 
-const HEADER_BUTTON_CLASS =
-  'inline-flex items-center justify-center w-8 h-8 rounded-xs bg-transparent border-none text-fg-faint cursor-pointer ' +
-  'transition-colors duration-quick ease-standard hover:text-fg-secondary focus-visible:outline-none focus-visible:text-fg-secondary';
 
 export const TemplatesTab = memo(function TemplatesTab({ sheetScope, templates, library }: TemplatesTabProps) {
   const sheets = useSheets();
   const userTemplatesContext = useUserTemplates();
+  const templateAccess = useTemplateAccess();
   const sectionAdornments = MODERN_MISSING_TAGS_ADORNMENTS;
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingChanges, setSavingChanges] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -154,8 +161,13 @@ export const TemplatesTab = memo(function TemplatesTab({ sheetScope, templates, 
     return userTemplateEntries.some((entry) => entry.template.metadata.id === id) ? id : null;
   }, [sheetScope.activeSheet.template.metadata.id, userTemplateEntries]);
 
+  const canSaveActiveTemplate = templateAccess.canSaveCopy(sheetScope.activeSheet.template);
+
   const onSaveChanges = useCallback(async () => {
     if (!activeSheetUserTemplateId) return;
+    if (!canSaveActiveTemplate) {
+      return;
+    }
     setSavingChanges(true);
     try {
       const overwritten = await userTemplatesContext.overwrite(
@@ -169,46 +181,111 @@ export const TemplatesTab = memo(function TemplatesTab({ sheetScope, templates, 
     } finally {
       setSavingChanges(false);
     }
-  }, [activeSheetUserTemplateId, userTemplatesContext, sheetScope.activeSheet, sheets]);
+  }, [
+    activeSheetUserTemplateId,
+    canSaveActiveTemplate,
+    userTemplatesContext,
+    sheetScope.activeSheet,
+    sheets,
+  ]);
+
+  const onExportUserTemplate = useCallback(
+    (id: string) => {
+      const match = userTemplateEntries.find((entry) => entry.template.metadata.id === id);
+      if (match && !templateAccess.canAccessCode(match.template)) {
+        return;
+      }
+      try {
+        userTemplatesContext.exportTemplate(id);
+      } catch {
+        setToastError('Could not export the template.');
+      }
+    },
+    [
+      userTemplateEntries,
+      templateAccess,
+      userTemplatesContext,
+    ],
+  );
+
+
+  const onImportButtonClick = useCallback(() => {
+    importInputRef.current?.click();
+  }, []);
+
+  const onImportFileSelected = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      setImporting(true);
+      try {
+        const imported = await userTemplatesContext.importTemplate(file);
+        sheets.actions.style.setTemplate.execute(imported.template);
+        setToastSuccess('Template imported');
+      } catch (err) {
+        setToastError(describeImportError(err));
+      } finally {
+        setImporting(false);
+      }
+    },
+    [userTemplatesContext, sheets],
+  );
+
+  const onSaveButtonClick = useCallback(() => {
+    if (!canSaveActiveTemplate) {
+      return;
+    }
+    setSaveDialogOpen(true);
+  }, [
+    canSaveActiveTemplate,
+  ]);
+
+  const hasUnsavedChanges = useMemo(
+    () => userTemplatesContext.hasUnsavedChanges(sheetScope.activeSheet),
+    [userTemplatesContext, sheetScope.activeSheet],
+  );
 
   const headerAction = (
     <>
-      {activeSheetUserTemplateId && (
-        <Tooltip text="Save changes to this template">
-          <button
-            type="button"
-            onClick={onSaveChanges}
-            disabled={savingChanges}
-            aria-label="Save changes to this template"
-            title="Save changes to this template"
-            className={HEADER_BUTTON_CLASS}
-          >
-            {savingChanges
-              ? <Loader2 size={15} strokeWidth={2} className="animate-spin" />
-              : <Save size={15} strokeWidth={2} />}
-          </button>
-        </Tooltip>
-      )}
-      <Tooltip text="Save current style as a new template">
+      <Tooltip text="Import template file">
         <button
           type="button"
-          onClick={() => setSaveDialogOpen(true)}
-          aria-label="Save current style as a new template"
+          onClick={onImportButtonClick}
+          disabled={importing}
+          aria-label="Import template file"
           className={HEADER_BUTTON_CLASS}
         >
-          <BookmarkPlus size={15} strokeWidth={2} />
+          {importing
+            ? <Loader2 size={15} strokeWidth={2} className="animate-spin" />
+            : <Upload size={15} strokeWidth={2} />}
         </button>
       </Tooltip>
+      <TemplateSaveMenu
+        hasUnsavedChanges={hasUnsavedChanges}
+        canSaveChanges={activeSheetUserTemplateId !== null}
+        busy={savingChanges}
+        onSaveChanges={onSaveChanges}
+        onSaveAsNew={onSaveButtonClick}
+      />
     </>
   );
 
   return (
     <EditorTab title="Templates" sheetScope={sheetScope} headerAction={headerAction}>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".tscaps-template,.json,application/json"
+        className="hidden"
+        onChange={onImportFileSelected}
+      />
       <TemplateSelector
         templates={templates}
         userTemplates={userTemplates}
         selectedTemplate={sheetScope.activeSheet.template}
         onSelect={onSelectTemplate}
+        onExportUserTemplate={onExportUserTemplate}
         onDeleteUserTemplate={onDeleteRequest}
         onRenameUserTemplate={onRenameRequest}
         library={library}
@@ -250,6 +327,7 @@ export const TemplatesTab = memo(function TemplatesTab({ sheetScope, templates, 
         onCancel={() => setPendingDeleteId(null)}
       />
 
+
       <Toast
         open={toastSuccess !== null}
         tone="success"
@@ -269,3 +347,15 @@ export const TemplatesTab = memo(function TemplatesTab({ sheetScope, templates, 
     </EditorTab>
   );
 });
+
+
+function describeImportError(error: unknown): string {
+  if (!(error instanceof Error)) return 'Could not import the template.';
+  if (error.name === 'UserTemplateQuotaError') {
+    return `You can save up to ${MAX_USER_TEMPLATES} templates. Delete one before importing another.`;
+  }
+  if (error.name === 'InvalidTemplateFileError') {
+    return 'This file is not a valid tscaps template.';
+  }
+  return 'Could not import the template.';
+}

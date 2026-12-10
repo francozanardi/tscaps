@@ -120,8 +120,23 @@ describe('list_catalog', () => {
     expect(unknown.problems[0]?.message).toContain('whoosh');
   });
 
+  it('lists all bundled font families with their scripts and the person\'s uploaded custom fonts', async () => {
+    const fixture = new ReadOperationsFixture();
+    fixture.userBlobs.setBlobs([
+      { id: 'f1', kind: 'font', mimeType: 'font/ttf', blob: new Blob([]), family: 'Gemunu Libre', format: 'truetype' },
+    ]);
+
+    const result = await fixture.listCatalog().run({ catalog: 'fonts' });
+    const output = result.output as { uploaded: string[]; bundled: Array<{ family: string; scripts: string[] }> };
+
+    expect(result.ok).toBe(true);
+    expect(output.uploaded).toEqual(['Gemunu Libre']);
+    expect(output.bundled).toContainEqual({ family: 'Inter Variable', scripts: ['latin', 'cyrillic', 'greek'] });
+    expect(output.bundled).toContainEqual({ family: 'Amiri', scripts: ['arabic', 'urdu'] });
+  });
+
   it('refuses a catalog it does not have', async () => {
-    const result = await new ReadOperationsFixture().listCatalog().run({ catalog: 'fonts' });
+    const result = await new ReadOperationsFixture().listCatalog().run({ catalog: 'brushes' });
 
     expect(result.ok).toBe(false);
   });

@@ -69,7 +69,7 @@ function ExportingScreenCopy({ phase }: { readonly phase: ExportingScreenPhase }
   return (
     <>
       <p className="text-base text-fg-primary m-0">Your video is ready.</p>
-      <p className="text-sm text-fg-muted m-0">Saved to disk.</p>
+      <p className="text-sm text-fg-muted m-0">Saved to your downloads folder.</p>
     </>
   );
 }

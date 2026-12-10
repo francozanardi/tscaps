@@ -67,6 +67,8 @@ export class RenameUserTemplateAction {
       original.tile,
       original.sounds,
       original.modes,
+      original.derivedTaggerConfigs,
+      original.applyTimeRules,
     );
   }
 }

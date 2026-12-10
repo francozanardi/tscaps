@@ -19,6 +19,7 @@ import type { VideoFramePump } from '@core/preview/domain/VideoFramePump';
 import type { AudioSamplePump } from '@core/preview/domain/AudioSamplePump';
 import type { PreviewFootageLayer } from '@core/preview/domain/PreviewFootageLayer';
 import { CanvasFramePainter } from '@core/preview/infrastructure/CanvasFramePainter';
+import { ShownFrameRecordingFramePainter } from '@core/preview/infrastructure/ShownFrameRecordingFramePainter';
 import { AnimationFramePlaybackTimeSource } from '@core/preview/infrastructure/AnimationFramePlaybackTimeSource';
 import { AudioContextPlaybackClock } from '@core/preview/infrastructure/AudioContextPlaybackClock';
 import { WebAudioAudioSamplePump } from '@core/preview/infrastructure/WebAudioAudioSamplePump';
@@ -41,7 +42,8 @@ interface AudioRuntime {
 
 interface PlaybackRuntime {
   readonly canvas: HTMLCanvasElement;
-  readonly painter: CanvasFramePainter;
+  /** Paints the canvas, and tells which frame it shows. */
+  readonly painter: ShownFrameRecordingFramePainter;
   readonly audio: AudioRuntime;
   readonly clock: PlaybackClock;
   /** The clock as one time per animation frame: what a frame is drawn and published at. */
@@ -123,18 +125,18 @@ export class CanvasVideoPreviewSurface extends EventTarget implements VideoPrevi
   start(container: HTMLElement): void {
     if (this.runtime) {
       this.reparentPresentationCanvas(container);
-      this.footageLayer.mount(container, this.runtime.frameTime, this.runtime.canvas);
+      this.footageLayer.mount(container, this.runtime.frameTime, this.runtime.canvas, this.runtime.painter);
       return;
     }
     const canvas = this.buildPresentationCanvas();
     container.appendChild(canvas);
     const audio = this.buildAudioRuntime();
-    const painter = new CanvasFramePainter(canvas, this.resolutionCap);
+    const painter = new ShownFrameRecordingFramePainter(new CanvasFramePainter(canvas, this.resolutionCap), () => this.getTimeMap());
     const clock = new AudioContextPlaybackClock(audio.context);
     clock.setRate(this.currentRate);
     const frameTime = new AnimationFramePlaybackTimeSource(clock, document.timeline);
     this.runtime = { canvas, painter, audio, clock, frameTime };
-    this.footageLayer.mount(container, frameTime, canvas);
+    this.footageLayer.mount(container, frameTime, canvas, painter);
     this.audioLayers.mount(audio.context, audio.gain, clock, audio.input.gain);
     this.refreshTimeMapFromSource();
     this.detachCutsListener = this.cutsSource.onRangesChanged(this.onCutsChanged);

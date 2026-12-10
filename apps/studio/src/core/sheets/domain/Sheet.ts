@@ -3,6 +3,7 @@ import { CaptionScripts } from '@core/fonts/domain/CaptionScripts';
 import type { SheetModeLayout } from '@core/sheets/domain/SheetModeLayout';
 import type { Template } from '@core/templates/domain/Template';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
 import type { TypographyConfig } from '@core/sheets/domain/TypographyConfig';
@@ -10,6 +11,7 @@ import type { RotationConfig } from '@core/sheets/domain/RotationConfig';
 import { SHEET_ROLES, type SheetRole } from '@core/sheets/domain/SheetRole';
 import { SheetAnimationSet } from '@core/sheets/domain/SheetAnimationSet';
 import { StyleValues } from '@core/sheets/domain/StyleValues';
+import type { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 
 export const MAIN_SHEET_ID = 'main';
 export const MAIN_SHEET_COLOR = '#94a3b8';
@@ -32,6 +34,7 @@ export interface SheetProps {
   readonly typographyConfig: TypographyConfig;
   readonly rotationConfig: RotationConfig;
   readonly segmentSplitterConfigs: ReadonlyArray<SegmentSplitterConfig>;
+  readonly derivedTaggerConfigs?: ReadonlyArray<DerivedTaggerConfig> | undefined;
   readonly lineSplitterConfig: LineSplitterConfig;
   /** The layout of each of the template's modes beyond the body. Absent takes the template's. */
   readonly modeLayouts?: ReadonlyArray<SheetModeLayout> | undefined;
@@ -75,6 +78,7 @@ export class Sheet {
   readonly typographyConfig: TypographyConfig;
   readonly rotationConfig: RotationConfig;
   readonly segmentSplitterConfigs: ReadonlyArray<SegmentSplitterConfig>;
+  readonly derivedTaggerConfigs: ReadonlyArray<DerivedTaggerConfig>;
   readonly lineSplitterConfig: LineSplitterConfig;
   readonly modeLayouts: ReadonlyArray<SheetModeLayout>;
   readonly alignmentConfig: AlignmentConfig;
@@ -118,6 +122,7 @@ export class Sheet {
     this.typographyConfig = props.typographyConfig;
     this.rotationConfig = props.rotationConfig;
     this.segmentSplitterConfigs = props.segmentSplitterConfigs;
+    this.derivedTaggerConfigs = props.derivedTaggerConfigs ?? props.template?.derivedTaggerConfigs ?? [];
     this.lineSplitterConfig = props.lineSplitterConfig;
     this.modeLayouts = props.modeLayouts ?? Sheet.modeLayoutsOf(props.template);
     this.alignmentConfig = props.alignmentConfig;
@@ -142,6 +147,7 @@ export class Sheet {
       typographyConfig: this.typographyConfig,
       rotationConfig: this.rotationConfig,
       segmentSplitterConfigs: this.segmentSplitterConfigs,
+      derivedTaggerConfigs: this.derivedTaggerConfigs,
       lineSplitterConfig: this.lineSplitterConfig,
       modeLayouts: this.modeLayouts,
       alignmentConfig: this.alignmentConfig,
@@ -173,6 +179,7 @@ export class Sheet {
       typographyConfig: template.typography,
       rotationConfig: template.rotation,
       segmentSplitterConfigs: template.segmentSplitterConfigs,
+      derivedTaggerConfigs: template.derivedTaggerConfigs,
       lineSplitterConfig: template.lineSplitter,
       modeLayouts: Sheet.modeLayoutsOf(template),
       alignmentConfig: template.alignment,
@@ -187,12 +194,14 @@ export class Sheet {
    * Whether `other` cuts captions into scenes and lines by the same
    * rules: the same scene splitters and the same line splitter, setting
    * for setting. A shape drawn by hand under one sheet's rules is still
-   * drawn against the other's only when this holds.
+   * drawn against the other's only when this holds. Settings are compared
+   * by value, whatever order their keys were stored in.
    */
-  splitsLike(other: Sheet): boolean {
-    return JSON.stringify(this.segmentSplitterConfigs) === JSON.stringify(other.segmentSplitterConfigs)
-      && JSON.stringify(this.lineSplitterConfig) === JSON.stringify(other.lineSplitterConfig)
-      && JSON.stringify(this.modeLayouts) === JSON.stringify(other.modeLayouts);
+  splitsLike(other: Sheet, equality: StructuralEquality): boolean {
+    return equality.equal(this.segmentSplitterConfigs, other.segmentSplitterConfigs)
+      && equality.equal(this.derivedTaggerConfigs, other.derivedTaggerConfigs)
+      && equality.equal(this.lineSplitterConfig, other.lineSplitterConfig)
+      && equality.equal(this.modeLayouts, other.modeLayouts);
   }
 
   /**
@@ -266,6 +275,7 @@ export class Sheet {
       typographyConfig: this.typographyConfig,
       rotationConfig: this.rotationConfig,
       segmentSplitterConfigs: this.segmentSplitterConfigs,
+      derivedTaggerConfigs: this.derivedTaggerConfigs,
       lineSplitterConfig: this.lineSplitterConfig,
       modeLayouts: this.modeLayouts,
       alignmentConfig: this.alignmentConfig,
@@ -303,6 +313,7 @@ export class Sheet {
     return template.modes.extra.map((mode) => ({
       tag: mode.tag,
       segmentSplitterConfigs: mode.segmentSplitterConfigs,
+      derivedTaggerConfigs: mode.derivedTaggerConfigs,
       lineSplitterConfig: mode.lineSplitter,
     }));
   }
@@ -333,6 +344,7 @@ export class Sheet {
       typographyConfig: template.typography,
       rotationConfig: template.rotation,
       segmentSplitterConfigs: template.segmentSplitterConfigs,
+      derivedTaggerConfigs: template.derivedTaggerConfigs,
       lineSplitterConfig: template.lineSplitter,
       alignmentConfig: template.alignment,
       effectConfigs: template.effectConfigs,

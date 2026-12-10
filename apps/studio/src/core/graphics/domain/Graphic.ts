@@ -1,3 +1,4 @@
+import type { GraphicAssetReference } from '@core/graphics/domain/GraphicAssetReference';
 import type { GraphicDocument } from '@core/graphics/domain/GraphicDocument';
 import type { GraphicField } from '@core/graphics/domain/GraphicField';
 import type { GraphicMoment } from '@core/graphics/domain/GraphicMoment';
@@ -32,4 +33,11 @@ export interface Graphic {
    * shot: what a hook asks for, since it carries the opening line itself.
    */
   readonly hidesCaptions: boolean;
+  /**
+   * The project's files its code is handed, by the name it reads them by
+   * (`tscaps.assets`), in the order its scripts run. A file missing from
+   * the project when it plays is left out, and the code meets the name
+   * unset.
+   */
+  readonly assets: Readonly<Record<string, GraphicAssetReference>>;
 }

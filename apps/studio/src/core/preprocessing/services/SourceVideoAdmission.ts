@@ -9,9 +9,13 @@ import type {
   VideoConversionAttempt,
   VideoConversionTelemetryReporter,
 } from '@core/preprocessing/services/VideoConversionTelemetryReporter';
+import type { SourceEditListReader } from '@core/videos/domain/SourceEditListReader';
 import type { VideoCompatibilityChecker } from '@core/videos/domain/VideoCompatibilityChecker';
+import type { VideoConversionReason } from '@core/videos/domain/VideoConversionReason';
 import type { VideoConverter } from '@core/videos/domain/VideoConverter';
 import type { VideoSourceMetadata } from '@core/videos/domain/VideoSourceMetadata';
+import type { UnsupportedVideoCodecError } from '@core/videos/domain/errors/UnsupportedVideoCodecError';
+import { UnsupportedVideoEditListError } from '@core/videos/domain/errors/UnsupportedVideoEditListError';
 import { VideoConversionFailedError } from '@core/videos/domain/errors/VideoConversionFailedError';
 import type { VideoConversionAvailability } from '@core/videos/services/VideoConversionAvailability';
 import type { VideoConversionMemoryRisk } from '@core/videos/services/VideoConversionMemoryRisk';
@@ -23,18 +27,27 @@ export interface AdmittedSource {
   readonly converted: boolean;
 }
 
+/** Why a source is offered a conversion, and the refusal a declined offer raises. */
+type ConversionNeed =
+  | { readonly reason: 'unreadable-codec'; readonly refusal: UnsupportedVideoCodecError }
+  | { readonly reason: 'edit-list'; readonly refusal: UnsupportedVideoEditListError };
+
 /**
- * Decides which file a preprocessing run works from: the run's video
- * when this browser decodes it, or a conversion of it when it does not,
- * a conversion exists for its codec, and the reader accepts one. The
- * offer says how long the conversion should take, and whether it may
- * need more memory than this browser's tab is likely to get.
+ * Decides which file a preprocessing run works from: the run's video,
+ * or a conversion of it the reader accepted. A conversion is offered
+ * when this browser cannot decode the video and a conversion exists for
+ * its codec, or when the video's edit lists leave stretches out of its
+ * picture or its sound, which the editor would play anyway, drifting
+ * the two apart. The offer says why, how long the conversion should
+ * take, and whether it may need more memory than this browser's tab is
+ * likely to get.
  *
- * Raises the compatibility checker's refusal when no conversion
- * applies or the reader declines it, and `VideoConversionFailedError`
- * when an accepted conversion does not finish or its result does not
- * decode either. A conversion reports its progress to the run's own
- * progress, as the `converting` phase.
+ * A declined offer for a codec raises the compatibility checker's
+ * refusal, as does a refusal no conversion applies to; a declined offer
+ * for an edit list raises `UnsupportedVideoEditListError`. An accepted
+ * conversion that does not finish, or whose result does not decode
+ * either, raises `VideoConversionFailedError`. A conversion reports its progress to
+ * the run's own progress, as the `converting` phase.
  *
  * The offer and the conversion belong to the run's editor session.
  * When the session leaves the editor before the reader answers, the
@@ -50,6 +63,7 @@ export class SourceVideoAdmission {
     private readonly converter: VideoConverter,
     private readonly offerCoordinator: VideoConversionOfferCoordinator,
     private readonly telemetryReporter: VideoConversionTelemetryReporter,
+    private readonly editListReader: SourceEditListReader,
   ) {}
 
   /**
@@ -59,28 +73,41 @@ export class SourceVideoAdmission {
    */
   async admit(run: PreprocessingRun, metadata: VideoSourceMetadata | null): Promise<AdmittedSource | null> {
     const source = run.videoFile;
-    try {
-      await this.compatibilityChecker.check(source);
-      return { file: source, converted: false };
-    } catch (refusal) {
-      if (!this.conversionAvailability.canConvert(refusal)) throw refusal;
-      const attempt: VideoConversionAttempt = {
-        source,
-        codec: refusal.codec,
-        metadata,
-        offer: await this.offerFor(source),
-      };
-      const answer = await this.askReader(attempt, run);
-      if (answer === 'withdrawn') return null;
-      if (answer === 'declined') throw refusal;
-      const converted = await this.convertForSession(attempt, run);
-      return converted ? { file: converted, converted: true } : null;
-    }
+    const need = await this.conversionNeed(source);
+    if (need === null) return { file: source, converted: false };
+    const attempt: VideoConversionAttempt = {
+      source,
+      codec: need.reason === 'unreadable-codec' ? need.refusal.codec : metadata?.videoCodec ?? 'unknown',
+      metadata,
+      offer: await this.offerFor(source, need.reason),
+    };
+    const answer = await this.askReader(attempt, run);
+    if (answer === 'withdrawn') return null;
+    if (answer === 'declined') throw need.refusal;
+    const converted = await this.convertForSession(attempt, run);
+    return converted ? { file: converted, converted: true } : null;
   }
 
-  private async offerFor(source: File): Promise<VideoConversionOffer> {
+  /**
+   * Why `source` should be converted, or `null` when it plays as it is.
+   * Raises a refusal of the compatibility checker that no conversion
+   * applies to.
+   */
+  private async conversionNeed(source: File): Promise<ConversionNeed | null> {
+    try {
+      await this.compatibilityChecker.check(source);
+    } catch (refusal) {
+      if (!this.conversionAvailability.canConvert(refusal)) throw refusal;
+      return { reason: 'unreadable-codec', refusal };
+    }
+    const editLists = await this.editListReader.read(source);
+    return editLists.skipsInside() ? { reason: 'edit-list', refusal: new UnsupportedVideoEditListError() } : null;
+  }
+
+  private async offerFor(source: File, reason: VideoConversionReason): Promise<VideoConversionOffer> {
     const estimate = await this.converter.estimate(source);
     return {
+      reason,
       estimatedSeconds: estimate?.seconds ?? null,
       memoryHeavy: estimate !== null && this.memoryRisk.isHigh(estimate),
     };
@@ -126,6 +153,7 @@ export class SourceVideoAdmission {
     try {
       const converted = await this.converter.convert(
         attempt.source,
+        attempt.offer.reason,
         (fraction) => {
           reached = fraction;
           progress.setConversionProgress(fraction);

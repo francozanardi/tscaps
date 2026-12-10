@@ -75,20 +75,28 @@
       "maxChars": 26
     }
   ],
+  "derivedTaggers": [
+    {
+      "type": "isolated-word",
+      "except": "rest",
+      "minLetters": 5,
+      "minSecondsOnScreen": 1,
+      "tagPriority": [
+        "emphasis",
+        "accent"
+      ],
+      "allowFirstWord": true,
+      "minSegmentWords": 3,
+      "pickBy": "spoken-duration",
+      "minLineChars": 3,
+      "maxEdgeSpreadEm": 0.15
+    }
+  ],
+  "onApply": [
+    { "type": "cooldown", "tagCondition": "isolated-word", "minPlainBetween": 1 }
+  ],
   "lineSplitter": {
-    "type": "isolated-word",
-    "minLetters": 5,
-    "minSecondsOnScreen": 1,
-    "tagPriority": [
-      "emphasis",
-      "accent"
-    ],
-    "allowFirstWord": true,
-    "minSegmentWords": 3,
-    "pickBy": "spoken-duration",
-    "minLineChars": 3,
-    "maxEdgeSpreadEm": 0.15,
-    "minPlainSegmentsBetween": 1
+    "type": "isolated-word"
   },
   "alignment": {
     "verticalAlign": "center",

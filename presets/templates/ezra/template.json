@@ -61,11 +61,16 @@
       "maxChars": 35
     }
   ],
+  "derivedTaggers": [
+    {
+      "type": "isolated-word",
+      "minLetters": 4,
+      "minSecondsOnScreen": 0.8,
+      "fallbackMinSecondsOnScreen": 0.6
+    }
+  ],
   "lineSplitter": {
-    "type": "isolated-word",
-    "minLetters": 4,
-    "minSecondsOnScreen": 0.8,
-    "fallbackMinSecondsOnScreen": 0.6
+    "type": "isolated-word"
   },
   "alignment": {
     "verticalAlign": "top",

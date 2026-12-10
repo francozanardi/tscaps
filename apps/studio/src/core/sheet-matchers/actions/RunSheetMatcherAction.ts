@@ -238,7 +238,7 @@ export class RunSheetMatcherAction {
   private _settled(document: Document, ctx: DocumentDeriverContext): Document {
     const { sheets } = this.store.snapshot();
     const withEffects = this.deriver.reapplyEffects(document, sheets, ctx.videoDurationSeconds, ctx.decorationOverrides);
-    return this.deriver.retag(withEffects);
+    return this.deriver.retag(withEffects, sheets, ctx);
   }
 
   private _sectionKindOf(document: Document, segmentId: string): string | null {

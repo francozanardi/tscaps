@@ -7,6 +7,11 @@ import { SegmentVisibilityResolver } from '@core/editor/services/SegmentVisibili
 import { EditorStoreSegmentVisibilitySettings } from '@core/editor/services/EditorStoreSegmentVisibilitySettings';
 import { EditorStore } from '@core/editor/store/EditorStore';
 import { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
+import { ApplyTimeRuleRunner } from '@core/apply-time-rules/services/ApplyTimeRuleRunner';
+import { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
+import { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
+import { TagConditionParser } from '@tscaps/engine';
 import type { LocalStorageClient } from '@core/_shared/infrastructure/LocalStorageClient';
 import { LocalStorageTranscribePreferenceRepository } from '@core/transcription/infrastructure/repositories/LocalStorageTranscribePreferenceRepository';
 import type { TemplateRepository } from '@core/templates/domain/TemplateRepository';
@@ -47,8 +52,10 @@ export function bootEditorStore(deps: EditorStoreDependencies) {
 /**
  * Boots the editor's shell on top of an already-built store: the
  * document deriver, the refresh action that re-derives the document
- * after a model edit, the initialize action that hydrates available
- * templates on first paint, and the video load / clear actions.
+ * after a model edit, the action that runs the templates' apply-time
+ * rules where a refresh would lay out captions a template was just
+ * applied to, the initialize action that hydrates available templates
+ * on first paint, and the video load / clear actions.
  *
  * Caption-mode actions (words, decorations, segments) live in
  * `bootCaptions`. Cut actions live in `bootCuts`.
@@ -59,6 +66,7 @@ export function bootEditor(deps: EditorDependencies) {
   const deriver = new DocumentDeriver(
     [deps.engine.structureTagger, deps.engine.pauseTagger],
     deps.engine.segmentSplitters,
+    deps.engine.derivedTaggers,
     deps.engine.lineSplitters,
     deps.engine.effects,
     deps.rendering.sheetCssVarsBuilder,
@@ -67,11 +75,16 @@ export function bootEditor(deps: EditorDependencies) {
     new SegmentVisibilityResolver(new EditorStoreSegmentVisibilitySettings(store)),
   );
   const refresh = new RefreshDocumentAction(store, deriver, deps.rendering.sheetScriptsSynchronizer);
+  const applyTimeTags = new ApplyTimeTagWriter();
+  const applyTimeRuleRunner = new ApplyTimeRuleRunner(new ApplyTimeRuleRegistry(new TagConditionParser()), applyTimeTags);
 
   return {
     store,
     deriver,
     refresh,
+    applyTimeTags,
+    applyTimeRuleRunner,
+    runApplyTimeRules: new RunApplyTimeRulesAction(refresh, applyTimeRuleRunner, applyTimeTags),
     sheetScriptsAutomation: new SheetScriptsAutomation(store, deps.rendering.sheetScriptsSynchronizer),
     fontArrivalAutomation: new FontArrivalAutomation(globalThis.document.fonts, globalThis.document.head, refresh),
     transcribePreferenceRepository,

@@ -63,11 +63,11 @@ export class BuiltinTemplateAssetsBuilder {
     return entry[1] as JsonTemplateSchema;
   }
 
-  // `.../presets/templates/brush/style.css` → `brush`
+  // `.../templates/brush/style.build.css` → `brush`
   private templateNameFromPath(path: string): string {
     const segments = path.split('/');
     const idx = segments.lastIndexOf('templates');
-    const name = idx >= 0 ? segments[idx + 1] : undefined;
+    const name = idx >= 0 && segments.length >= idx + 3 ? segments[segments.length - 2] : undefined;
     if (name === undefined) {
       throw new Error(`Unexpected template path: "${path}"`);
     }

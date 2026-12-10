@@ -31,6 +31,7 @@ export type AppErrorName =
   | 'PreviewProxyGenerationFailedError'
   | 'PreviewLoadFailedError'
   | 'UnsupportedVideoCodecError'
+  | 'UnsupportedVideoEditListError'
   | 'VideoConversionFailedError'
   | 'VideoTrackMissingError'
   | 'UnsupportedAudioCodecError'

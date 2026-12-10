@@ -58,7 +58,7 @@ describe('ShotLayerMotionForm', () => {
   });
 
   it('says under a graphic\'s motion that its own animation plays whatever is picked, and nothing under any other layer\'s', () => {
-    const graphic = { id: 'g', graphic: { document: { html: '', css: '', js: '' }, fields: [], params: {}, aspectRatio: 3, moments: [], presetId: null, hidesCaptions: false } };
+    const graphic = { id: 'g', graphic: { document: { html: '', css: '', js: '' }, fields: [], params: {}, aspectRatio: 3, moments: [], presetId: null, hidesCaptions: false, assets: {} } };
     const file = { id: 'f', mediaId: 'clip', inSec: 0, outSec: null, loop: false };
 
     expect(form.ownMotionNoteOf([graphic])).toBe('The graphic’s own animation always plays. This moves the whole box on top of it.');

@@ -36,6 +36,11 @@ import type { ShotPartitionMaterializer } from '@core/shots/services/ShotPartiti
  * hold — what it is, and so where it goes, cannot be known — or for a
  * sound, which a shot has nothing to draw of.
  *
+ * Over shots picked together, a picture or a GIF shows over each
+ * stretch of consecutive picked shots as one layer, from the first
+ * through the last; a video is not shown that way, since a shot takes
+ * one b-roll of its own.
+ *
  * A GIF is shown only once this browser is known to play it; one it
  * cannot play is refused with a `ShotFileShowFailedError` and nothing
  * changes.
@@ -67,6 +72,25 @@ export class ShowFileOnShotAction {
     this.store.commit('Add file to shot');
     this.store.patch(this.follower.patchFor(this.store.snapshot(), next));
     this.telemetry.filePlaced(role, this.typeOf(mediaId), replacesVideo ? 'replaced' : 'added', origin);
+  }
+
+  /** Shows the picture or GIF `mediaId` over the shots `shotIds`, one layer per stretch of them that follow each other. */
+  async overShots(shotIds: ReadonlyArray<string>, mediaId: string, origin: ShotFileOrigin): Promise<void> {
+    await this.ensurePlayable(mediaId, origin);
+    const current = this.materializer.materializeFrom(this.store.snapshot());
+    if (this.assets.roleOf(mediaId, this.media.snapshot()) !== 'picture') return;
+    const placement = current.placementForNewLayer('picture');
+    let next = current;
+    const stretches = current.stretchesOf(shotIds);
+    for (const stretch of stretches) {
+      const layer = this.freshLayer(mediaId);
+      next = this.laidOut(next.withLayerAdded(stretch[0]!.id, layer), layer.id, placement);
+      if (stretch.length > 1) next = next.withLayerThrough(layer.id, stretch[stretch.length - 1]!.id);
+    }
+    if (next === current) return;
+    this.store.commit('Add file to shots');
+    this.store.patch(this.follower.patchFor(this.store.snapshot(), next));
+    for (const stretch of stretches) this.telemetry.filePlaced('picture', this.typeOf(mediaId), 'added', origin, stretch.length);
   }
 
   private async ensurePlayable(mediaId: string, origin: ShotFileOrigin): Promise<void> {

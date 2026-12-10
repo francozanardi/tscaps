@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { VideoConversionOffer } from '@core/preprocessing/domain/VideoConversionOffer';
 import { VideoConversionOfferCoordinator } from '@core/preprocessing/services/VideoConversionOfferCoordinator';
 import { VideoConversionOfferStore } from '@core/preprocessing/store/VideoConversionOfferStore';
 
@@ -11,7 +12,7 @@ describe('VideoConversionOfferCoordinator', () => {
   it('settles a withdrawn offer as withdrawn and stops showing it', async () => {
     const store = new VideoConversionOfferStore();
     const coordinator = new VideoConversionOfferCoordinator(store);
-    const offer = { estimatedSeconds: 95, memoryHeavy: false };
+    const offer: VideoConversionOffer = { reason: 'unreadable-codec', estimatedSeconds: 95, memoryHeavy: false };
 
     const answering = coordinator.offerAndAwait(offer);
     coordinator.withdraw(offer);
@@ -23,8 +24,8 @@ describe('VideoConversionOfferCoordinator', () => {
   it('leaves the offer waiting when one that was already settled is withdrawn', async () => {
     const store = new VideoConversionOfferStore();
     const coordinator = new VideoConversionOfferCoordinator(store);
-    const earlier = { estimatedSeconds: 95, memoryHeavy: false };
-    const later = { estimatedSeconds: 40, memoryHeavy: false };
+    const earlier: VideoConversionOffer = { reason: 'unreadable-codec', estimatedSeconds: 95, memoryHeavy: false };
+    const later: VideoConversionOffer = { reason: 'unreadable-codec', estimatedSeconds: 40, memoryHeavy: false };
 
     const earlierAnswer = coordinator.offerAndAwait(earlier);
     coordinator.answer(true);

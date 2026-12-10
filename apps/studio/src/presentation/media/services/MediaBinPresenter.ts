@@ -65,10 +65,10 @@ export class MediaBinPresenter {
   /**
    * Whether a file's menu offers to show it on the shot under the
    * playhead: anything a shot draws, once the video has shots. A sound
-   * is never drawn on a shot.
+   * or a file of data is never drawn on a shot.
    */
   offersAddToShot(file: MediaAsset, hasShots: boolean): boolean {
-    return hasShots && file.type !== 'audio';
+    return hasShots && file.type !== 'audio' && file.type !== 'data';
   }
 
   /**

@@ -3,6 +3,8 @@ import type { TemplateMetadata } from '@core/templates/domain/TemplateMetadata';
 import type { ControlField } from '@core/templates/domain/definition/ControlField';
 import type { DeclaredAnimation } from '@core/templates/domain/definition/DeclaredAnimation';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
+import type { ApplyTimeRuleConfig } from '@core/apply-time-rules/domain/ApplyTimeRuleConfig';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
 import type { TypographyConfig } from '@core/sheets/domain/TypographyConfig';
@@ -47,6 +49,10 @@ export class Template {
     readonly sounds: readonly TemplateSound[] = [],
     /** The body and any mode beyond it the template designs a layout of its own for. */
     readonly modes: TemplateModes = BODY_ONLY_MODES,
+    /** Derived taggers run on every derivation and retag for the body captions. */
+    readonly derivedTaggerConfigs: readonly DerivedTaggerConfig[] = [],
+    /** Rules run once over a sheet's captions when the template is applied to them, in order. */
+    readonly applyTimeRules: readonly ApplyTimeRuleConfig[] = [],
   ) { }
 
   getCss(): string {
@@ -79,5 +85,33 @@ export class Template {
   /** Raw `filters.svg` source the template ships, or `''` if it has none. */
   getFiltersSvg(): string {
     return this.filtersSvg;
+  }
+
+  /** Returns a shallow copy carrying replacement `metadata` while preserving every style field. */
+  withMetadata(metadata: TemplateMetadata): Template {
+    return new Template(
+      metadata,
+      this.typography,
+      this.rotation,
+      this.alignment,
+      this.rendering,
+      this.features,
+      this.behindActor,
+      this.effectConfigs,
+      this.segmentSplitterConfigs,
+      this.lineSplitter,
+      this.styleControls,
+      this.variants,
+      this.svgFilterDefinitions,
+      this.css,
+      this.filtersSvg,
+      this.declaredAnimations,
+      this.fontStackIds,
+      this.tile,
+      this.sounds,
+      this.modes,
+      this.derivedTaggerConfigs,
+      this.applyTimeRules,
+    );
   }
 }

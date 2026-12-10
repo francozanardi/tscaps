@@ -15,15 +15,16 @@ import type { ShotPictureLayer } from '@core/shots/domain/ShotPictureLayer';
  * A file the catalog does not hold — deleted elsewhere, or not listed
  * yet — is of no known type, and is never guessed: its layer is neither
  * the shot's b-roll nor a picture on top, nothing draws it, and it is
- * offered on its own so it can be seen and removed. A sound is read the
- * same way, since a shot has nothing to draw of it: no layer is ever
- * made of one, and a layer naming one is offered for removal.
+ * offered on its own so it can be seen and removed. A sound or a file of
+ * data is read the same way, since a shot has nothing to draw of it: no
+ * layer is ever made of one, and a layer naming one is offered for
+ * removal.
  */
 export class ShotLayerAssetReader {
-  /** What the file is, or null when the catalog does not hold it or it is a sound. */
+  /** What the file is, or null when the catalog does not hold it or it is a sound or data. */
   read(mediaId: string, media: MediaAssetCatalog): ShotLayerAsset | null {
     const asset = media.get(mediaId);
-    if (asset === null || asset.type === 'audio') return null;
+    if (asset === null || asset.type === 'audio' || asset.type === 'data') return null;
     const { widthPx, heightPx } = asset;
     const aspectRatio = widthPx !== null && heightPx !== null && widthPx > 0 && heightPx > 0 ? widthPx / heightPx : null;
     if (asset.type === 'video') return { kind: 'video', durationSec: asset.durationSec, aspectRatio };

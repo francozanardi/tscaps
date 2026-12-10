@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ExportNoticeCopy } from '@presentation/export/services/ExportNoticeCopy';
 
-/** The notice after an export says what the video is missing, and names the other file format where that is the cause. */
+/**
+ * The notice after an export says what the video is missing, and names
+ * the other file format where that is the cause.
+ */
 
 const copy = new ExportNoticeCopy();
 

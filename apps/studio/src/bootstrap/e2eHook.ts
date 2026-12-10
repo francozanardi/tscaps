@@ -16,6 +16,7 @@ import type { LoadVideoAction } from '@core/videos/actions/LoadVideoAction';
 import type { ExportVideoAction } from '@core/export/actions/ExportVideoAction';
 import type { ExportWriterFactory } from '@core/export/domain/ExportWriterFactory';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 import type { VideoPreviewSurface } from '@core/preview/domain/VideoPreviewSurface';
 
 export interface E2EHookDeps {
@@ -70,7 +71,7 @@ class RecordingExportWriter implements ExportWriter {
     });
   }
 
-  async finalize(): Promise<File | null> {
+  async finalize(): Promise<ExportDelivery> {
     if (!this.opened) throw new Error('writer not opened');
     let size = 0;
     for (const chunk of this.chunks) {
@@ -81,8 +82,8 @@ class RecordingExportWriter implements ExportWriter {
     for (const chunk of this.chunks) buffer.set(chunk.data, chunk.position);
     this.chunks = [];
     this.blobRef.value = new Blob([buffer], { type: 'video/mp4' });
-    // Return null so ExportVideoAction.triggerDownload is skipped.
-    return null;
+    // Already kept for the test, so no download is started.
+    return { kind: 'saved' };
   }
 
   async abort(): Promise<void> {

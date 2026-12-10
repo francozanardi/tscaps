@@ -204,6 +204,46 @@ cuts nothing in a transcribed project). List one to override it or to move it.
     { "type": "pause_based", "minGap": 0.45 }
   ],
 
+  // Derived taggers run dynamically on every derivation and retag (after effects, before line
+  // splitting) to stamp derived StructureTags. Each entry names a `type` discriminator; every
+  // other field is optional and falls back to its descriptor's defaults.
+  //   "isolated-word" — picks at most one word per segment to stand apart and stamps
+  //                     `isolated-word` on it, agnostic to current line breaks. Pair with
+  //                     `lineSplitter: { "type": "isolated-word" }` to break the segment around
+  //                     that word; `StructureTagger` then marks any single-word line carrying
+  //                     `isolated-word` as `isolated-line`.
+  //                     Defaults: `minLetters: 4`, `minSecondsOnScreen: 0.8`
+  //                     (no fallback unless `fallbackMinSecondsOnScreen` is set).
+  //                     - `minLetters` / `minSecondsOnScreen` / `fallbackMinSecondsOnScreen`:
+  //                       picks the word with at least `minLetters` letters staying on screen for
+  //                       `minSecondsOnScreen` (from when it is said until its caption leaves,
+  //                       including `gap_free` hold). Falls back to `fallbackMinSecondsOnScreen`
+  //                       when none reaches the strict floor.
+  //                     - `tagPriority` (e.g. ["emphasis", "accent"]): tag expressions tried
+  //                       before untagged words, in order; tagged words still obey `minLetters`.
+  //                     - `except` (e.g. "rest"): a tag expression for words never lifted, whatever
+  //                       else qualifies them. "rest" keeps plain the captions an `onApply` rule
+  //                       keeps plain (see below).
+  //                     - `relaxed` (e.g. { "when": "loose", "allowFirstWord": true }): other values
+  //                       of the fields above for the captions some of whose words satisfy `when`, a
+  //                       tag expression. "loose" is what an `onApply` cooldown's `fill` sets.
+  //                     - `searchFrom`: `"end"` (default) or `"start"`.
+  //                     - `allowFirstWord`: lets the first word qualify too (the only word of a
+  //                       one-word caption included); the isolated line is then the first.
+  //                     - `minSegmentWords`: skips captions with fewer words.
+  //                     - `minLineChars`: skips words whose isolation would leave any resulting
+  //                       line (before it, after it, or itself) shorter than this many chars.
+  //                     - `pickBy`: `"position"` (default) or `"spoken-duration"`.
+  //                     - `onlyAtEnds`: considers only the last word and (with `allowFirstWord`)
+  //                       the first.
+  //                     - `maxEdgeSpreadEm` (e.g. 0.15): measures per-letter ink spread in the
+  //                       lifted word's font via `DomProbeWordEdgeReader`; words uneven at the
+  //                       top can only open the caption, uneven at the bottom only close it,
+  //                       uneven at both only stand alone.
+  "derivedTaggers": [
+    { "type": "isolated-word", "minLetters": 4, "minSecondsOnScreen": 0.8, "fallbackMinSecondsOnScreen": 0.6 }
+  ],
+
   // How a segment is broken into visible lines. Four implementations:
   //   "balanced"             — character-balanced; needs no DOM measurement.
   //                            `minCharsPerLine` refuses a break that would leave any line
@@ -213,47 +253,10 @@ cuts nothing in a transcribed project). List one to override it or to move it.
   //   "fixed-tail"           — reserves the last `tailWordCount` words for their own closing
   //                            line; big-last-word layouts pair it with CSS. A segment shorter
   //                            than `minWordsToSplit` (default 3, at least 2) stays on one line.
-  //   "isolated-word"        — lifts one word onto the second line, alone, and marks that line
-  //                            `isolated-line`, so CSS can size it as `.isolated-line` (or as
-  //                            `.first-line-in-segment + .line`): the latest word with at least
-  //                            `minLetters` letters that stays on screen for `minSecondsOnScreen`,
-  //                            from when it is said until its caption leaves — at the next
-  //                            caption, whatever sheet it belongs to, or later when `gap_free`
-  //                            holds it. When none does, a
-  //                            second pass takes the latest that stays `fallbackMinSecondsOnScreen`.
-  //                            Words after it take a third line; when no word qualifies either way
-  //                            the segment stays on one line.
-  //                            The first word never qualifies. Letters are counted one by one, so
-  //                            scripts that write a word in one or two characters rarely qualify.
-  //                            `tagPriority` (tag expressions, e.g. ["emphasis", "accent"]) is
-  //                            tried before the letters, in order: the first that finds a word on
-  //                            screen long enough picks it, whatever its length. A segment none of
-  //                            them finds a word in falls back to the letters.
-  //                            `searchFrom: "start"` takes the earliest qualifying word instead of
-  //                            the latest. `allowFirstWord: true` lets the first word qualify too,
-  //                            the only word of a one-word caption included; the isolated line is
-  //                            then the first, so address it as `.isolated-line`.
-  //                            `minSegmentWords` lifts nothing in a caption with fewer words, and
-  //                            `minLineChars` passes over a word whose lifting would leave any line
-  //                            (before it, after it, or itself) shorter than that many characters.
-  //                            `minPlainSegmentsBetween` keeps at least that many plain captions
-  //                            between two with a lifted word, and then chooses which captions lift
-  //                            together: the spaced set whose lifted words take longest to say in
-  //                            total, since a speaker draws out the words they stress. Captions a
-  //                            person froze by hand break the run; the choice starts again after them.
-  //                            `pickBy: "spoken-duration"` lifts, within a caption, the qualifying word
-  //                            that takes longest to say rather than the first in `searchFrom` order.
-  //                            `onlyAtEnds: true` lifts only the caption's last word or, with
-  //                            `allowFirstWord`, its first, tried in `searchFrom` order under every
-  //                            other rule; one that passes neither stays on one line. A caption whose
-  //                            first line is the lifted one carries `opens-with-isolated-line`.
-  //                            `maxEdgeSpreadEm` (e.g. 0.15) weighs the shape of a word in the font the
-  //                            lifted word is drawn in: a word whose letters end more than that many em
-  //                            apart at the top (an ascender, a capital or a dot among short letters:
-  //                            "bounces") is lifted only with nothing above it, as the first word; one
-  //                            uneven at the bottom (a descender: "money") only as the last; one uneven
-  //                            at both ("sky") only alone. Measured per letter with the browser's own
-  //                            text metrics, so it follows the font and works in any script.
+  //   "isolated-word"        — zero-argument splitter that breaks each segment around whichever
+  //                            word carries `isolated-word` (`[before] / [word] / [after]`), or
+  //                            keeps every word on one line when none does. Configure selection
+  //                            in `derivedTaggers` above.
   "lineSplitter": {
     "type": "balanced-pixel-width",
     "maxLines": 2,
@@ -265,6 +268,46 @@ cuts nothing in a transcribed project). List one to override it or to move it.
 
 How the pixel-width splitter measures, and what it cannot see, is in
 [rendering.md](rendering.md#how-the-line-splitter-measures).
+
+## Rules when the template is applied
+
+Derived taggers decide each caption on its own, every time the captions are laid out, so editing one
+caption never changes another. A decision that weighs captions against each other, such as how often a
+big word may come back, is taken once instead, by a rule in `onApply`: when the template is applied, when
+the transcript is first tagged, on a new translation, when a Layout field changes or the layout is reset,
+and when a recipe's project is rendered for the first time. What a rule decides is kept in the words, so
+it holds through every later edit.
+
+```jsonc
+{
+  "onApply": [
+    // Keeps at most so many of the captions that stand out that `minPlainBetween` plain ones fall
+    // between any two, the set whose standing-out words take longest to say in total, and keeps
+    // every other caption plain (`rest`). `tagCondition` is a tag expression read off each word: its
+    // own tags, semantic and structure, together with its caption's; a caption stands out when one
+    // of its words satisfies it. `minPlainBetween` is 0 or more.
+    //   `fill` (optional): where fewer than `belowFraction` of the captions stand out, the plain ones
+    //   with room around them get `tag` ("loose") instead of `rest`, are laid out again under the
+    //   looser rules the template's derived tagger declares for that tag (`relaxed`), and those that
+    //   then stand out are spaced out around the first ones, which always win.
+    {
+      "type": "cooldown",
+      "tagCondition": "isolated-word",
+      "minPlainBetween": 1,
+      "fill": { "tag": "loose", "belowFraction": 0.15 }
+    }
+  ]
+}
+```
+
+What a rule decides is a tag on every word of a caption: `rest` for one it keeps plain, `loose` for one it
+gives a second look. What those do is the template's to say, next to the rules they change: an
+isolated-word tagger with `"except": "rest"` never lifts a word of a resting caption, and one with
+`"relaxed": { "when": "loose", ... }` picks the word of a `loose` caption by those other values. The
+stylesheet can read them too (`.segment:has(.word.rest)`). The person reshaping a caption by hand (a
+line break, a split, a merge) takes `rest` off, so a line break still lifts a word of it. Captions the
+person shaped stay as they are when the rules run again, and count as neighbours.
+→ [features/apply-time-rules.md](../../../features/apply-time-rules.md)
 
 ## Modes
 
@@ -288,7 +331,7 @@ and the person can set or clear by hand from the word tag panel. The Layout tab 
     // one matcher; a word joins it when any matcher picks it, and a word two modes pick goes to
     // the first. Matchers run when the template is applied and when the transcript is tagged:
     //   "tag-condition" — the words whose tags satisfy `condition`, a tag expression.
-    // segmentSplitters and lineSplitter are the mode's own, filled in like the body's.
+    // segmentSplitters, derivedTaggers and lineSplitter are the mode's own, filled in like the body's.
     "spotlight": {
       "label": "Key phrases",
       "legend": "The hook and the lines the video is built around.",
@@ -355,6 +398,13 @@ Available types: `gap_free`, `remove_punctuation`, `smart_punctuation`, `smart_l
 `gap` are multipliers. `segment-around` lifts the glyphs into the row above or below the
 caption, picked caption by caption from its position, so a run of captions scatters them; a
 stylesheet can scatter them along the row too, from `--segment-index`.
+
+`remove_punctuation` strips `...`, `.`, `,`, `;`, `:` and `…` from the end of each word and
+keeps `?` and `!`. `marks` replaces that set, each entry a literal string matched at the end of
+the word, any number in a row: `{ "type": "remove_punctuation", "enabled": true, "marks": ["...",
+".", ",", ";", ":", "…", "?", "!"] }` also strips questions and exclamations, for a template that
+closes every caption with a mark of its own. The editor offers no control for `marks`; it stays
+what the template set when the person switches the effect on or off.
 
 ## Style controls
 

@@ -34,9 +34,28 @@ export class TemplateSwitchReadout {
     now: SheetSettingsReadout,
   ): string[] {
     const keys = [...new Set([...Object.keys(was[group]), ...Object.keys(templateOwn[group])])];
-    return keys
-      .filter((key) => was[group][key] !== templateOwn[group][key] && now[group][key] !== was[group][key])
-      .map((key) => `${key} ${this.valueText(was[group][key])} → ${this.valueText(now[group][key])}`);
+    return keys.flatMap((key) => this.diffEntry(key, was[group][key], templateOwn[group][key], now[group][key]));
+  }
+
+  private diffEntry(key: string, wasValue: unknown, ownValue: unknown, nowValue: unknown): string[] {
+    if (this.isRecord(wasValue) || this.isRecord(ownValue)) {
+      const wasMap = this.isRecord(wasValue) ? wasValue : {};
+      const ownMap = this.isRecord(ownValue) ? ownValue : {};
+      const nowMap = this.isRecord(nowValue) ? nowValue : {};
+      const label = key === 'fonts' ? 'font' : key;
+      const slots = [...new Set([...Object.keys(wasMap), ...Object.keys(ownMap)])];
+      return slots
+        .filter((slot) => wasMap[slot] !== ownMap[slot] && nowMap[slot] !== wasMap[slot])
+        .map((slot) => `${label} (${slot}) ${this.valueText(wasMap[slot])} → ${this.valueText(nowMap[slot])}`);
+    }
+    if (wasValue !== ownValue && nowValue !== wasValue) {
+      return [`${key} ${this.valueText(wasValue)} → ${this.valueText(nowValue)}`];
+    }
+    return [];
+  }
+
+  private isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+    return typeof value === 'object' && value !== null;
   }
 
   private valueText(value: unknown): string {

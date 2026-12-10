@@ -1,15 +1,16 @@
 import type { EditorStore } from '@core/editor/store/EditorStore';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 
 /**
  * Wipes the own style and the hand-drawn boundaries of every segment
  * belonging to the given sheet, then re-derives so the splitter
- * pipeline reflows the sheet's sections from scratch.
+ * pipeline reflows the sheet's sections from scratch, its template's
+ * apply-time rules deciding over them afresh.
  */
 export class ResetSheetLayoutAction {
   constructor(
     private readonly store: EditorStore,
-    private readonly refresh: RefreshDocumentAction,
+    private readonly layOut: RunApplyTimeRulesAction,
   ) {}
 
   execute(sheetId: string): void {
@@ -29,6 +30,6 @@ export class ResetSheetLayoutAction {
 
     this.store.commit('Reset manual layout');
     this.store.patch({ elementStyles, frozenSegments });
-    this.refresh.execute();
+    this.layOut.execute(this.store, new Set([sheetId]));
   }
 }

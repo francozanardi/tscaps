@@ -19,15 +19,16 @@ const sources = import.meta.glob('../../../../../../presets/graphics/*/graphic.{
   import: 'default',
 }) as Record<string, string>;
 
-const STARTER_ID = 'lower-third';
-const OPENING_STARTER_ID = 'hook-boxed-lines';
+// A graphic added anywhere but the first shot starts as the first of this family; on the first shot, as the headline.
+const STARTER_FAMILY = 'social';
+const OPENING_STARTER_ID = 'hook-headline';
 const UNORDERED = Number.MAX_SAFE_INTEGER;
 
 /**
  * The graphics shipped with the editor, read once from their folders as
  * their manifests say (`GraphicPresetManifestReader`); a preset that cannot
  * be read is left out. Offered in the order each one's manifest gives; the
- * lower third is the starter, and the text box the one on a first shot.
+ * first social one is the starter, and the headline the one on a first shot.
  */
 export class BuiltinGraphicPresetCatalog implements GraphicPresetCatalog {
   private readonly presets: ReadonlyArray<GraphicPreset>;
@@ -51,7 +52,7 @@ export class BuiltinGraphicPresetCatalog implements GraphicPresetCatalog {
   }
 
   starter(): GraphicPreset {
-    const starter = this.presets.find((preset) => preset.id === STARTER_ID) ?? this.presets[0];
+    const starter = this.presets.find((preset) => preset.category === STARTER_FAMILY) ?? this.presets[0];
     if (starter === undefined) throw new Error('No graphic preset could be read.');
     return starter;
   }

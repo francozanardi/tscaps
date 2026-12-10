@@ -4,6 +4,8 @@ Let your coding agent edit videos with [tscaps](https://github.com/francozanardi
 
 Your video is read from your disk and exported back to it. It is never uploaded. Your agent uses its own model.
 
+This server runs on your machine. It is not the tscaps connector for Claude and ChatGPT ([tscaps.io/docs/chat-apps](https://tscaps.io/docs/chat-apps)), which captions a video on tscaps' servers from the chat.
+
 ## Set it up
 
 Add the server to your agents. This asks which ones, among Claude Code, Codex, Cursor, Gemini CLI, VS Code and others:

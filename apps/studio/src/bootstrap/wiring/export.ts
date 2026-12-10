@@ -1,4 +1,5 @@
 import type { MediaAssetStore } from '@core/media/store/MediaAssetStore';
+import { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import type { EditorStore } from '@core/editor/store/EditorStore';
 import type { ExportStore } from '@core/export/store/ExportStore';
 import { ExportProgressStore } from '@core/export/store/ExportProgressStore';
@@ -31,9 +32,15 @@ import { RejectExportPauseAction } from '@core/export/actions/RejectExportPauseA
 import { CancelExportAction } from '@core/export/actions/CancelExportAction';
 import { DismissExportNoticeAction } from '@core/export/actions/DismissExportNoticeAction';
 import { DismissExportErrorAction } from '@core/export/actions/DismissExportErrorAction';
+import { DownloadExportAgainAction } from '@core/export/actions/DownloadExportAgainAction';
+import { DownloadAgainStore } from '@core/export/store/DownloadAgainStore';
+import { CurrentDownloadAgainOffer } from '@core/export/services/CurrentDownloadAgainOffer';
+import { BrowserFileSaveDialog } from '@core/export/infrastructure/BrowserFileSaveDialog';
+import { CurrentExportDownload } from '@core/export/services/CurrentExportDownload';
 import { RedirectableExportWriterFactory } from '@core/export/services/RedirectableExportWriterFactory';
 import { DefaultExportWriterFactory } from '@core/export/infrastructure/DefaultExportWriterFactory';
 import { MediaBunnyAudioMixEncodeSupport } from '@core/export/infrastructure/MediaBunnyAudioMixEncodeSupport';
+import { ExportSoundtrackPlanner } from '@core/export/services/ExportSoundtrackPlanner';
 import type { OriginalCaptionTrackReader } from '@core/translations/services/OriginalCaptionTrackReader';
 import type { CutsModule } from '@bootstrap/wiring/cuts';
 import type { EngineModule } from '@bootstrap/wiring/engine';
@@ -45,6 +52,11 @@ import type { TelemetryModule } from '@bootstrap/wiring/telemetry';
 import type { UserBlobsModule } from '@bootstrap/wiring/user-blobs';
 import type { WorkerErrorMonitor } from '@core/_shared/workers/WorkerErrorMonitor';
 import { DocumentVisibilityTracker } from '@core/_shared/infrastructure/DocumentVisibilityTracker';
+import { StorageFullFailureReasonRule } from '@core/errors/services/failure-reasons/StorageFullFailureReasonRule';
+import { NavigatorStorageBreakdownReader } from '@core/export/infrastructure/NavigatorStorageBreakdownReader';
+import { OpfsExportWriter } from '@core/export/infrastructure/OpfsExportWriter';
+import { PREVIEW_PROXY_FILE_PREFIX } from '@bootstrap/wiring/preview';
+import { CONVERTED_ORIGINAL_FILE_PREFIX } from '@bootstrap/wiring/preprocessing';
 import { UnrestrictedExportAccessPolicy } from '@core/export/services/UnrestrictedExportAccessPolicy';
 
 export interface ExportDependencies {
@@ -85,13 +97,14 @@ export type ExportModule = ReturnType<typeof bootExport>;
  * Boots the export feature: the lifecycle store, the per-frame
  * progress store, the pause coordinator that the pause/resume actions
  * mutate, the cancel coordinator that abandons a run in flight, the
- * export writer factory (filesystem-handle on desktop,
- * blob fallback on mobile), what says before a run which codec its
- * soundtrack would be written with, the action that drives a full
- * export run, and the action that writes the captions out as a subtitle
- * file. `services.frameRenderer` paints pictures of the output frame at
+ * export writer factory (OPFS, with an in-memory fallback), what says
+ * before a run which codec its soundtrack would be written with, the
+ * action that drives a full export run, the one that downloads its file
+ * again, and the action that writes the captions out as a subtitle file.
+ * `services.frameRenderer` paints pictures of the output frame at
  * given times through the export's own plan and compositing, for an
- * assistant to see its work. `services.writerFactory` lets a run started
+ * assistant to see its work. `services.currentDownload` says whether the
+ * last export's file can be offered again. `services.writerFactory` lets a run started
  * from outside the export dialog send its bytes somewhere other than a
  * download.
  */
@@ -101,7 +114,7 @@ export function bootExport(deps: ExportDependencies) {
   const pauseCoordinator = new ExportPauseCoordinator(deps.runStore);
   const cancelCoordinator = new ExportCancelCoordinator();
   const writerFactory = new RedirectableExportWriterFactory(
-    new DefaultExportWriterFactory(deps.utils.userAgentInspector, deps.workerErrorMonitor),
+    new DefaultExportWriterFactory(deps.workerErrorMonitor),
   );
   const audioMixEncodeSupport = new MediaBunnyAudioMixEncodeSupport(deps.engine.audioMixCodecs);
   const styleSetBuilder = new SubtitleStyleSetBuilder(
@@ -134,9 +147,16 @@ export function bootExport(deps: ExportDependencies) {
   const runTelemetry = new ExportRunTelemetry(
     deps.telemetry.telemetry,
     deps.store,
-    new SheetCustomizationDiff(),
+    new SheetCustomizationDiff(new StructuralEquality()),
     deps.errorTelemetryDescriber,
     new VideoCompositionTelemetryDescriber(deps.mediaAssets, deps.graphicTelemetry, new ColorGradeLooks()),
+    new StorageFullFailureReasonRule(),
+    // Every kind of file the editor keeps in the origin private file system.
+    new NavigatorStorageBreakdownReader([
+      { name: 'export', prefix: OpfsExportWriter.FILE_PREFIX },
+      { name: 'preview_proxy', prefix: PREVIEW_PROXY_FILE_PREFIX },
+      { name: 'converted_original', prefix: CONVERTED_ORIGINAL_FILE_PREFIX },
+    ]),
   );
   const run = new ExportVideoAction(
     deps.store,
@@ -157,10 +177,14 @@ export function bootExport(deps: ExportDependencies) {
     deps.videoIsUploaded,
     deps.mediaAssets,
     deps.originalCaptions,
-    audioMixEncodeSupport,
+    new ExportSoundtrackPlanner(audioMixEncodeSupport),
     planRequests,
     jobs,
   );
+  const currentDownload = new CurrentExportDownload(deps.runStore, deps.store);
+  const downloadAgainStore = new DownloadAgainStore();
+  const saveDialog = new BrowserFileSaveDialog(deps.utils.userAgentInspector.isMobile());
+  const downloadAgainOffer = new CurrentDownloadAgainOffer(currentDownload, downloadAgainStore, saveDialog);
   const runSubtitles = new ExportSubtitlesAction(
     deps.store,
     deps.cuts.services.cutAwareDocumentBuilder,
@@ -177,6 +201,8 @@ export function bootExport(deps: ExportDependencies) {
     audioMixEncodeSupport,
     videoDependentStyles: new VideoDependentStyleDetector(),
     services: {
+      currentDownload,
+      downloadAgainOffer,
       writerFactory,
       frameRenderer: new ProjectFrameRenderer(
         deps.store,
@@ -197,6 +223,15 @@ export function bootExport(deps: ExportDependencies) {
       cancel: new CancelExportAction(cancelCoordinator, pauseCoordinator),
       dismissNotice: new DismissExportNoticeAction(deps.runStore),
       dismissError: new DismissExportErrorAction(deps.store),
+      downloadAgain: new DownloadExportAgainAction(
+        currentDownload,
+        downloadAgainOffer,
+        deps.runStore,
+        downloadAgainStore,
+        deps.utils.fileDownloader,
+        saveDialog,
+        deps.telemetry.telemetry,
+      ),
     },
   };
 }

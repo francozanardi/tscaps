@@ -64,7 +64,7 @@ export class OpenVideoTool implements McpTool {
       ...(language === undefined ? {} : { language }),
       ...(subtitles === undefined ? { model } : {}),
     };
-    const job = await this.jobs.start('open_video', () => this.pageCalls.callForJob('open_video', params, PREPARE_TIMEOUT_MS), WAIT_MS);
+    const job = await this.jobs.start('open_video', (onStep) => this.pageCalls.callForJob('open_video', params, PREPARE_TIMEOUT_MS, onStep), WAIT_MS);
     const answer = this.report.answer(job.id, job.state);
     if (job.state.state === 'failed') return answer;
     return { ...answer, content: [{ type: 'text', text: `The editor is open in ${this.session.whereThePageOpens}.` }, ...answer.content] };

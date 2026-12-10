@@ -59,10 +59,14 @@ function loadFilterRecipes(): Map<string, SvgFilterRecipe> {
 }
 
 function listTemplateFolders(): string[] {
-  return readdirSync(templatesDir, { withFileTypes: true })
+  const standard = readdirSync(templatesDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_'))
-    .map((entry) => entry.name)
-    .sort();
+    .map((entry) => entry.name);
+  return standard.sort();
+}
+
+function resolveTemplateDir(templateName: string): string {
+  return join(templatesDir, templateName);
 }
 
 function resolveSourcePath(templateDir: string): string {
@@ -72,7 +76,7 @@ function resolveSourcePath(templateDir: string): string {
 }
 
 function buildTemplate(templateName: string, expander: SvgRecipeExpander): void {
-  const dir = join(templatesDir, templateName);
+  const dir = resolveTemplateDir(templateName);
   const sourcePath = resolveSourcePath(dir);
   const registry = new TemplateStyleControlRegistry(controlCatalog);
   const animations = new TemplateAnimationRegistry();

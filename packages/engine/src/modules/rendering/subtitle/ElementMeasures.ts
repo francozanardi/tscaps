@@ -4,9 +4,9 @@ import { CssVariable } from '@modules/document/CssVariable';
 
 /**
  * How each element of one rendered caption came out: how wide each
- * element was laid out, and how far each line's glyphs reach above and
- * below its baseline, all as multiples of the font size the element
- * renders at.
+ * element was laid out, how far each word starts from the start of its
+ * line, and how far each line's glyphs reach above and below its
+ * baseline, all as multiples of the font size the element renders at.
  *
  * The multiple is what makes the answer usable: a stylesheet deriving a
  * font size from a width cannot be told the width in pixels, because
@@ -19,6 +19,7 @@ export class ElementMeasures {
   constructor(
     private readonly widthEmByElementId: ReadonlyMap<string, number>,
     private readonly inkByElementId: ReadonlyMap<string, GlyphInkExtents> = new Map(),
+    private readonly offsetInLineEmByWordId: ReadonlyMap<string, number> = new Map(),
   ) {}
 
   static empty(): ElementMeasures {
@@ -33,6 +34,12 @@ export class ElementMeasures {
   varsFor(property: string, elementId: string): InlineStyleMap {
     const widthEm = this.widthEmByElementId.get(elementId);
     return widthEm === undefined ? {} : { [property]: String(widthEm) };
+  }
+
+  /** The property carrying how far `wordId` starts from the start of its line, or nothing when that was not measured. */
+  offsetVarsFor(wordId: string): InlineStyleMap {
+    const offsetEm = this.offsetInLineEmByWordId.get(wordId);
+    return offsetEm === undefined ? {} : { [CssVariable.WORD_OFFSET_EM]: String(offsetEm) };
   }
 
   /** The ink properties of `elementId`, or nothing when its ink was not measured. */

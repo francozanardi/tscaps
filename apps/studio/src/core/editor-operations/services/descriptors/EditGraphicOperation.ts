@@ -213,6 +213,7 @@ export class EditGraphicOperation implements EditorOperation {
       moments: current.moments,
       presetId: current.presetId,
       hidesCaptions: current.hidesCaptions,
+      assets: current.assets,
     };
     const droppedParams = Object.keys(current.params).filter((fieldId) => !kept.some(([keptId]) => keptId === fieldId));
     return { graphic, droppedParams };

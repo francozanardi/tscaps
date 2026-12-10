@@ -30,6 +30,7 @@ export class CopyStylesFromSheetAction {
       styleValues: source.styleValues,
       typographyConfig: source.typographyConfig,
       segmentSplitterConfigs: source.segmentSplitterConfigs,
+      derivedTaggerConfigs: source.derivedTaggerConfigs,
       lineSplitterConfig: source.lineSplitterConfig,
       modeLayouts: source.modeLayouts,
       alignmentConfig: source.alignmentConfig,

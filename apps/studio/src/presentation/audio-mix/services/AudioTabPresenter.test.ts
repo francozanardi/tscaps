@@ -458,7 +458,7 @@ describe('a graphic\'s sound page', () => {
             fields: [],
             params: {},
             aspectRatio: 3,
-            moments: [{ id: 'press', label: 'Button pressed', sec: 1.3 }, { id: 'like', label: 'Liked', sec: 2 }], presetId: null, hidesCaptions: false,
+            moments: [{ id: 'press', label: 'Button pressed', sec: 1.3 }, { id: 'like', label: 'Liked', sec: 2 }], presetId: null, hidesCaptions: false, assets: {},
           },
         }],
       }],

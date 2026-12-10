@@ -115,6 +115,13 @@ export interface MediaBunnyTranscodeRequest {
    */
   timeMap?: RenderTimeMap;
   /**
+   * Time windows to drop from the source's audio, read on the audio
+   * track's own timestamps, for a source whose audio leaves out other
+   * stretches than its video. The output's length still follows
+   * `timeMap`. Defaults to `timeMap`.
+   */
+  audioTimeMap?: RenderTimeMap;
+  /**
    * Abandons the run. Checked between frames, so it stops cleanly
    * rather than mid-write; the partial output is discarded and cannot
    * be resumed. Rejects with an `AbortError`, which callers should
@@ -264,7 +271,7 @@ export class MediaBunnyTranscodeCoordinator {
       input,
       source: request.source,
       format,
-      timeMap,
+      timeMap: request.audioTimeMap ?? timeMap,
       outputDurationSec: outputDuration,
       wanted: request.audio !== 'discard',
       ...(request.audioMix ? { mix: request.audioMix } : {}),

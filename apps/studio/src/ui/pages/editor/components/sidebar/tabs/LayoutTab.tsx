@@ -77,6 +77,7 @@ export const LayoutTab = memo(function LayoutTab({
 
   const applyChange = ({ change, modeTag }: PendingChange): void => {
     if (change.kind === 'segment') sheets.actions.style.updateSegmentSplitter.execute(change.type, change.patch, modeTag);
+    else if (change.kind === 'derivedTagger') sheets.actions.style.updateDerivedTagger.execute(change.type, change.patch, modeTag);
     else sheets.actions.style.updateLineSplitter.execute(change.patch, modeTag);
   };
 
@@ -91,6 +92,7 @@ export const LayoutTab = memo(function LayoutTab({
   const bodyFields = (
     <ModeLayoutFields
       segmentSplitterConfigs={activeSheet.segmentSplitterConfigs}
+      derivedTaggerConfigs={activeSheet.derivedTaggerConfigs}
       lineSplitterConfig={activeSheet.lineSplitterConfig}
       splitterContext={splitterContext}
       scripts={scripts}
@@ -127,6 +129,7 @@ export const LayoutTab = memo(function LayoutTab({
                 {mode.legend !== null && <p className={LEGEND_CLASS}>{mode.legend}</p>}
                 <ModeLayoutFields
                   segmentSplitterConfigs={layout.segmentSplitterConfigs}
+                  derivedTaggerConfigs={layout.derivedTaggerConfigs}
                   lineSplitterConfig={layout.lineSplitterConfig}
                   splitterContext={splitterContext}
                   scripts={scripts}

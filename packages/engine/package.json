@@ -1,6 +1,6 @@
 {
   "name": "@tscaps/engine",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Edit short videos in the browser: animated CSS captions, b-roll and picture layers, music and sound effects, colour grade, reframing and cuts, exported frame by frame with no server.",
   "keywords": [
     "subtitles",

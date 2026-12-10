@@ -15,12 +15,14 @@ import type { OperationProblem, OperationResult } from '@core/editor-operations/
 import type { ResolvedRef } from '@core/editor-operations/domain/ResolvedRef';
 import type { CaptionElement, CaptionRefResolver } from '@core/editor-operations/services/CaptionRefResolver';
 import type { CaptionSceneLocator } from '@core/editor-operations/services/CaptionSceneLocator';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { OperationInput } from '@core/editor-operations/services/OperationInput';
-import { FONT_STACKS } from '@core/fonts/domain/FontStackCatalog';
+import { FontStack } from '@core/fonts/domain/FontStack';
+import { DEFAULT_FONT_STACK_ID } from '@core/fonts/domain/FontStackCatalog';
 import type { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
+import type { Sheet } from '@core/sheets/domain/Sheet';
 
 const MAX_ELEMENTS = 200;
-const FONT_FAMILIES = FONT_STACKS.map((stack) => stack.faces.latin);
 const HEX_COLOR = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /** One field to write on an element: the value it records, or null to take it off. */
@@ -87,6 +89,7 @@ export class SetCaptionElementStyleOperation implements EditorOperation {
     private readonly store: EditorStore,
     private readonly catalog: StyledElementCatalog,
     private readonly fonts: FontStackLibrary,
+    private readonly fontResolver: OperationFontResolver,
     private readonly cssControlledFields: CssControlledFieldFinder,
     private readonly setField: SetElementFieldAction,
     private readonly setPlacement: SetElementPlacementAction,
@@ -139,9 +142,24 @@ export class SetCaptionElementStyleOperation implements EditorOperation {
       return this.problem(element.ref, `${element.ref} is a ${element.kind}, which has no ${fieldId}; a ${element.kind} takes ${offered}.`);
     }
     if (value === null) return { ok: true, value: { control, value: null } };
+    if (control.type === 'font') return this.fontWrite(element, control, value);
     const written = this.valueFor(control, value);
     if (written === null) return this.problem(element.ref, `${fieldId} takes ${this.takenBy(control)}, not ${JSON.stringify(value)}.`);
     return { ok: true, value: { control, value: written } };
+  }
+
+  private fontWrite(element: CaptionElement, control: AuthoredElementControl, value: unknown): ResolvedRef<FieldWrite> {
+    if (typeof value !== 'string') {
+      return this.problem(element.ref, `${control.id} takes a font family name (list_catalog fonts lists bundled and uploaded fonts).`);
+    }
+    const sheet = this.sheetOf(element);
+    const existing = this.store.snapshot().elementStyles.get(element.id)?.fields?.[control.id];
+    const base = FontStack.fromStoredFaces(existing) ?? sheet?.typographyConfig.fontStack ?? this.fonts.stackFor(DEFAULT_FONT_STACK_ID);
+    const activeSlots = this.fontResolver.slotsOfText(element.text, sheet?.scripts.readsAsUrdu ?? false);
+    const resolved = this.fontResolver.applyToStack(base, value, activeSlots);
+    return resolved.ok
+      ? { ok: true, value: { control, value: resolved.stack.toSnapshot() } }
+      : this.problem(element.ref, resolved.message);
   }
 
   /** What the field records for `value`, or null when the field does not take it. */
@@ -154,7 +172,7 @@ export class SetCaptionElementStyleOperation implements EditorOperation {
       case 'color':
         return typeof value === 'string' && HEX_COLOR.test(value) ? value : null;
       case 'font':
-        return typeof value === 'string' ? this.fontStackFor(value) : null;
+        return null;
       case 'select':
         return (control.options ?? []).some((option) => option.value === value) ? value as string : null;
     }
@@ -170,16 +188,10 @@ export class SetCaptionElementStyleOperation implements EditorOperation {
       case 'color':
         return '#rrggbb or #rrggbbaa';
       case 'font':
-        return `one of ${FONT_FAMILIES.join(', ')}`;
+        return 'a font family (list_catalog fonts)';
       case 'select':
         return `one of ${(control.options ?? []).map((option) => option.value).join(', ')}`;
     }
-  }
-
-  private fontStackFor(family: string): ElementControlValue | null {
-    const wanted = family.toLowerCase();
-    const stack = FONT_STACKS.find((each) => each.faces.latin.toLowerCase() === wanted || each.id === wanted);
-    return stack === undefined ? null : this.fonts.stackFor(stack.id).toSnapshot();
   }
 
   /**
@@ -205,10 +217,13 @@ export class SetCaptionElementStyleOperation implements EditorOperation {
   }
 
   private heldVerticalAlign(element: CaptionElement): ElementPlacement['verticalAlign'] | null {
+    return this.sheetOf(element)?.template.heldVerticalAlign() ?? null;
+  }
+
+  private sheetOf(element: CaptionElement): Sheet | null {
     const document = this.store.snapshot().document;
     const scene = document === null ? null : this.scenes.sceneOf(document, element.kind, element.id);
-    const sheet = scene === null ? null : this.store.sheet(scene.sheetId);
-    return sheet?.template.heldVerticalAlign() ?? null;
+    return scene === null ? null : this.store.sheet(scene.sheetId) ?? null;
   }
 
   /**

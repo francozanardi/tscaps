@@ -35,7 +35,7 @@ import { SaveShotGraphicPresetAction } from '@core/shots/actions/SaveShotGraphic
 import { SetShotLayerInsetTransitionAction } from '@core/shots/actions/SetShotLayerInsetTransitionAction';
 import { ShotLayerInsetTransitions } from '@core/shots/domain/ShotLayerInsetTransitions';
 import { ShotGraphicPresetCapture } from '@core/shots/services/ShotGraphicPresetCapture';
-const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().starter();
+const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().list().find((preset) => preset.id === 'lower-third')!;
 const STARTER_GRAPHIC = LOWER_THIRD_GRAPHIC_PRESET.graphic;
 import { GraphicBoxPlacement } from '@core/shots/domain/GraphicBoxPlacement';
 import { ShotGraphicPresetSounds } from '@core/shots/services/ShotGraphicPresetSounds';
@@ -84,6 +84,7 @@ import { ShotCameraSounds } from '@core/shots/domain/ShotCameraSounds';
 import { ShotLayerBoxShape } from '@core/shots/domain/ShotLayerBoxShape';
 import { OutputFrame } from '@core/output-frame/domain/OutputFrame';
 import { ShotVideoFraming } from '@core/shots/domain/ShotVideoFraming';
+import { HELD_CAMERA_PRESET_ID } from '@core/shots/domain/HeldCameraPreset';
 import type { AudioAnchor } from '@core/audio-mix/domain/AudioAnchor';
 import type { AudioSourceRef } from '@core/audio-mix/domain/AudioSourceRef';
 import { AudioClipDefaults } from '@core/audio-mix/domain/AudioClipDefaults';
@@ -1609,6 +1610,183 @@ describe('a shot\'s camera', () => {
  * Each choice on shots is reported after it changed something, by kinds
  * and stable ids: never a file's name or id, never a graphic's code.
  */
+describe('a camera picked on several shots', () => {
+  const CAMERA = ElementAnimationScope.CAMERA;
+  const SLOW_PUSH_IN = 'layer-slow-push-in-camera';
+  const ZOOM_IN = 'layer-zoom-in-camera';
+  const presetOf = (store: EditorStore, shotId: string) =>
+    store.snapshot().shots.layerStyles.animationOf(ShotVideoLayerId.of(shotId), CAMERA)?.presetId ?? null;
+  const shotOf = (store: EditorStore, shotId: string) => store.snapshot().shots.list().find((shot) => shot.id === shotId)!;
+  const targetsOf = (...shotIds: string[]) => shotIds.map((shotId) => ({ kind: 'shot' as const, shotId }));
+
+  /** Four shots or more, by id in order. */
+  function editorWithShots() {
+    const store = editorWithSpeech();
+    const actions = actionsFor(store);
+    actions.split.execute(7);
+    const ids = store.snapshot().shots.list().map((shot) => shot.id);
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+    return { store, actions, ids };
+  }
+
+  it('runs a move over the whole shot once across each stretch of consecutive shots, in one undo step', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second, third, fourth] = ids as [string, string, string, string];
+    actions.setCamera.pick({ kind: 'shot', shotId: second }, ZOOM_IN);
+
+    actions.setCamera.pick(targetsOf(first, second, fourth), SLOW_PUSH_IN, 'selection');
+
+    expect(presetOf(store, first)).toBe(SLOW_PUSH_IN);
+    expect(shotOf(store, first).videoThroughShotId).toBe(second);
+    expect(store.snapshot().shots.layerStyles.get(ShotVideoLayerId.of(second))).toBeNull();
+    expect(store.snapshot().audio.clips().filter((clip) => clip.start.anchor.kind === 'camera' && clip.start.anchor.shotId === second)).toEqual([]);
+    expect(presetOf(store, third)).toBeNull();
+    expect(presetOf(store, fourth)).toBe(SLOW_PUSH_IN);
+    expect(shotOf(store, fourth).videoThroughShotId).toBeUndefined();
+
+    store.undo();
+    expect(presetOf(store, first)).toBeNull();
+    expect(presetOf(store, second)).toBe(ZOOM_IN);
+    expect(presetOf(store, fourth)).toBeNull();
+  });
+
+  it('writes a move with a length of its own, and a held framing, on each shot', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second] = ids as [string, string];
+
+    actions.setCamera.pick(targetsOf(first, second), ZOOM_IN, 'selection');
+    expect([presetOf(store, first), presetOf(store, second)]).toEqual([ZOOM_IN, ZOOM_IN]);
+    expect(shotOf(store, first).videoThroughShotId).toBeUndefined();
+
+    actions.setCamera.pick(targetsOf(first, second), HELD_CAMERA_PRESET_ID, 'selection');
+    expect([presetOf(store, first), presetOf(store, second)]).toEqual([HELD_CAMERA_PRESET_ID, HELD_CAMERA_PRESET_ID]);
+    expect(shotOf(store, first).videoThroughShotId).toBeUndefined();
+  });
+
+  it('leaves no picked shot drawn by the video of another', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second, third] = ids as [string, string, string];
+    actions.setCamera.pick(targetsOf(first, second, third), SLOW_PUSH_IN, 'selection');
+    expect(shotOf(store, first).videoThroughShotId).toBe(third);
+
+    actions.setCamera.pick(targetsOf(third), null, 'selection');
+    expect(shotOf(store, first).videoThroughShotId).toBe(third);
+
+    actions.setCamera.pick(targetsOf(second, third), null, 'selection');
+    expect(presetOf(store, first)).toBe(SLOW_PUSH_IN);
+    expect(shotOf(store, first).videoThroughShotId).toBeUndefined();
+  });
+
+  it('places the framing of several shots in one undo step', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second] = ids as [string, string];
+    actions.setCamera.pick(targetsOf(first, second), HELD_CAMERA_PRESET_ID, 'selection');
+
+    actions.setCamera.setFraming(targetsOf(first, second), 'start', ShotVideoFraming.at(1.4, 0.3, 0.6));
+    actions.setCamera.setFraming(targetsOf(first, second), 'start', ShotVideoFraming.at(1.5, 0.3, 0.6));
+
+    const scaleOf = (shotId: string) => {
+      const style = store.snapshot().shots.layerStyles.get(ShotVideoLayerId.of(shotId));
+      const animation = style?.animations?.[CAMERA];
+      return ShotCamera.of(style?.fields, animation, animation?.presetId ? animationCatalog.byId(animation.presetId) : null).start.scale;
+    };
+    expect([scaleOf(first), scaleOf(second)]).toEqual([1.5, 1.5]);
+    store.undo();
+    expect([scaleOf(first), scaleOf(second)]).not.toContain(1.5);
+    expect([presetOf(store, first), presetOf(store, second)]).toEqual([HELD_CAMERA_PRESET_ID, HELD_CAMERA_PRESET_ID]);
+  });
+
+  it('reports one pick, where it was made, on how many shots, and what they had', () => {
+    const { actions, ids } = editorWithShots();
+    const [first, second] = ids as [string, string];
+    actions.setCamera.pick({ kind: 'shot', shotId: first }, ZOOM_IN);
+
+    actions.setCamera.pick(targetsOf(first, second), SLOW_PUSH_IN, 'selection');
+
+    expect(actions.telemetry.propertiesOf('shot_camera_set')).toEqual([
+      { target: 'shot', preset: ZOOM_IN, previous_preset: 'none', origin: 'shot', shot_count: 1 },
+      { target: 'shot', preset: SLOW_PUSH_IN, previous_preset: 'mixed', origin: 'selection', shot_count: 2 },
+    ]);
+  });
+});
+
+describe('a layer added over several picked shots', () => {
+  /** Four shots or more, by id in order. */
+  function editorWithShots(media = mediaHolding({ logo: 'image', clip: 'video' })) {
+    const store = editorWithSpeech();
+    const actions = actionsFor(store, media);
+    actions.split.execute(7);
+    const ids = store.snapshot().shots.list().map((shot) => shot.id);
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+    return { store, actions, ids };
+  }
+  const runOf = (store: EditorStore, layerId: string) => store.snapshot().shots.runOf(layerId).map((shot) => shot.id);
+
+  it('adds one graphic over each stretch of consecutive shots, in one undo step', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second, third, fourth] = ids as [string, string, string, string];
+
+    const layerIds = actions.addGraphic.overShots([fourth, first, second], LOWER_THIRD_GRAPHIC_PRESET);
+
+    expect(layerIds).toHaveLength(2);
+    expect(runOf(store, layerIds[0]!)).toEqual([first, second]);
+    expect(runOf(store, layerIds[1]!)).toEqual([fourth]);
+    expect(store.snapshot().shots.list().find((shot) => shot.id === third)!.layers).toEqual([]);
+    store.undo();
+    expect(store.snapshot().shots.list().every((shot) => shot.layers.length === 0)).toBe(true);
+  });
+
+  it('takes off what the picked shots hold, and leaves their camera', () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first] = ids as [string];
+    actions.setCamera.pick({ kind: 'shot', shotId: first }, 'layer-fast-zoom-in-camera');
+    actions.addGraphic.overShots([first], LOWER_THIRD_GRAPHIC_PRESET);
+
+    const held = store.snapshot().shots.list()[0]!.layers.map((layer) => layer.id);
+    actions.removeLayers.execute(held, 'selection');
+
+    expect(store.snapshot().shots.list()[0]!.layers).toEqual([]);
+    const camera = store.snapshot().shots.layerStyles.get(ShotVideoLayerId.of(first))?.animations?.[ElementAnimationScope.CAMERA];
+    expect(camera?.presetId).toBe('layer-fast-zoom-in-camera');
+  });
+
+  it('shows a graphic over every shot as one layer over the whole video', () => {
+    const { store, actions, ids } = editorWithShots();
+
+    const [layerId] = actions.addGraphic.overShots(ids, LOWER_THIRD_GRAPHIC_PRESET);
+
+    expect(store.snapshot().shots.showsOverWholeVideo(layerId!)).toBe(true);
+    expect(actions.telemetry.propertiesOf('shot_graphic_added')).toEqual([
+      { preset: LOWER_THIRD_GRAPHIC_PRESET.id, first_shot: true, origin: 'selection', shot_count: ids.length },
+    ]);
+  });
+
+  it('shows a picture over each stretch of consecutive shots, laid out as a new picture is, in one undo step', async () => {
+    const { store, actions, ids } = editorWithShots();
+    const [first, second, third] = ids as [string, string, string];
+
+    await actions.showFile.overShots([second, third, first], 'logo', 'selection');
+
+    const layers = store.snapshot().shots.list()[0]!.layers;
+    expect(layers).toHaveLength(1);
+    expect(runOf(store, layers[0]!.id)).toEqual([first, second, third]);
+    expect(store.snapshot().shots.placementOf(layers[0]!.id)).toEqual(store.snapshot().shots.placementForNewLayer('picture'));
+    expect(actions.telemetry.propertiesOf('shot_file_placed')).toEqual([
+      { role: 'picture', media_type: 'image', effect: 'added', origin: 'selection', shot_count: 3 },
+    ]);
+    store.undo();
+    expect(store.snapshot().shots.list().every((shot) => shot.layers.length === 0)).toBe(true);
+  });
+
+  it('shows no video over several shots, since each shot takes a b-roll of its own', async () => {
+    const { store, actions, ids } = editorWithShots();
+
+    await actions.showFile.overShots(ids, 'clip', 'selection');
+
+    expect(store.snapshot().shots.list().every((shot) => shot.layers.length === 0)).toBe(true);
+  });
+});
+
 describe('a shot that follows a person', () => {
   const FOLLOW: ShotFollow = {
     pictureAspectRatio: 16 / 9,
@@ -1822,9 +2000,9 @@ describe('reporting what is done with shots', () => {
     await actions.showFile.execute(shotId, 'logo', 'shot-upload');
 
     expect(actions.telemetry.propertiesOf('shot_file_placed')).toEqual([
-      { role: 'video', media_type: 'video', effect: 'added', origin: 'bin-drop' },
-      { role: 'video', media_type: 'video', effect: 'replaced', origin: 'shot-picker' },
-      { role: 'picture', media_type: 'image', effect: 'added', origin: 'shot-upload' },
+      { role: 'video', media_type: 'video', effect: 'added', origin: 'bin-drop', shot_count: 1 },
+      { role: 'video', media_type: 'video', effect: 'replaced', origin: 'shot-picker', shot_count: 1 },
+      { role: 'picture', media_type: 'image', effect: 'added', origin: 'shot-upload', shot_count: 1 },
     ]);
     expect(JSON.stringify(actions.telemetry.events)).not.toMatch(/clip|other|logo/);
   });
@@ -1874,8 +2052,8 @@ describe('reporting what is done with shots', () => {
 
     expect(actions.telemetry.propertiesOf('shot_layer_motion_set')).toEqual([{ scope: 'entrance', preset: 'layer-fade-entrance', layer_count: 1 }]);
     expect(actions.telemetry.propertiesOf('shot_camera_set')).toEqual([
-      { target: 'shot', preset: 'layer-fast-zoom-in-camera', previous_preset: 'none' },
-      { target: 'shot', preset: 'none', previous_preset: 'layer-fast-zoom-in-camera' },
+      { target: 'shot', preset: 'layer-fast-zoom-in-camera', previous_preset: 'none', origin: 'shot', shot_count: 1 },
+      { target: 'shot', preset: 'none', previous_preset: 'layer-fast-zoom-in-camera', origin: 'shot', shot_count: 1 },
     ]);
   });
 
@@ -1895,8 +2073,8 @@ describe('reporting what is done with shots', () => {
     await actions.saveGraphicPreset.execute(layerId, 'My own name');
 
     expect(actions.telemetry.propertiesOf('shot_graphic_added')).toEqual([
-      { preset: LOWER_THIRD_GRAPHIC_PRESET.id, first_shot: false },
-      { preset: LOWER_THIRD_GRAPHIC_PRESET.id, first_shot: true },
+      { preset: LOWER_THIRD_GRAPHIC_PRESET.id, first_shot: false, origin: 'shot', shot_count: 1 },
+      { preset: LOWER_THIRD_GRAPHIC_PRESET.id, first_shot: true, origin: 'shot', shot_count: 1 },
     ]);
     expect(actions.telemetry.propertiesOf('graphic_preset_applied')).toEqual([
       { preset: other.id, category: other.category ?? 'none', previous_preset: LOWER_THIRD_GRAPHIC_PRESET.id },

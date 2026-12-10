@@ -1,0 +1,353 @@
+@use '../_lib/animation/declared';
+@use '../_lib/fitted-line' as *;
+@use '../_lib/segment-typography' as *;
+@use '../_lib/soft-drop-shadow' as *;
+@use '../_lib/word-layout' as *;
+
+$poster: '.segment:has(.word.spotlight)';
+$body: '.segment:not(:has(.word.spotlight))';
+$lone-emphasis: '#{$body}:has(.emphasis.first-word-in-segment.last-word-in-segment)';
+
+/* Three matte print-stock materials shared across both registers: warm
+   archival paper, deep editorial ink, and the coloured banner cutout.
+   Every edge and cast shadow is in `em` so the paper thickness stays crisp
+   at every export resolution without subpixel snapping. */
+
+@mixin paper-card {
+  background-color: var(--tscaps-paper-color, #f1e8d6);
+  background-image:
+    linear-gradient(
+      172deg,
+      rgb(255 255 255 / 0.28) 0%,
+      transparent 48%,
+      rgb(38 26 12 / 0.1) 100%
+    );
+  color: var(--tscaps-ink-color, #18181e);
+  text-shadow: none;
+  border-radius: 0.055em;
+  box-shadow:
+    inset 0 0 0 0.022em rgb(24 18 10 / 0.1),
+    inset 0 0.022em 0 rgb(255 255 255 / 0.55),
+    inset 0 -0.032em 0 rgb(24 18 10 / 0.12),
+    0 0.05em 0.12em rgb(0 0 0 / 0.34),
+    0 0.2em 0.48em rgb(0 0 0 / 0.26);
+}
+
+@mixin ink-card {
+  background-color: var(--tscaps-ink-color, #18181e);
+  background-image:
+    linear-gradient(
+      170deg,
+      rgb(255 255 255 / 0.09) 0%,
+      transparent 46%,
+      rgb(0 0 0 / 0.22) 100%
+    );
+  color: var(--tscaps-paper-color, #f1e8d6);
+  text-shadow: none;
+  border-radius: 0.055em;
+  box-shadow:
+    inset 0 0 0 0.028em rgb(241 232 214 / 0.18),
+    inset 0 0.024em 0 rgb(255 255 255 / 0.14),
+    inset 0 -0.035em 0 rgb(0 0 0 / 0.45),
+    0 0.06em 0.14em rgb(0 0 0 / 0.42),
+    0 0.22em 0.54em rgb(0 0 0 / 0.32);
+}
+
+@mixin accent-card {
+  background-color: var(--tscaps-accent-bg, #c8232c);
+  background-image:
+    linear-gradient(
+      168deg,
+      rgb(255 255 255 / 0.16) 0%,
+      transparent 46%,
+      rgb(0 0 0 / 0.14) 100%
+    );
+  color: var(--tscaps-accent-text, #faf6ee);
+  text-shadow: none;
+  border-radius: 0.055em;
+  box-shadow:
+    inset 0 0.022em 0 rgb(255 255 255 / 0.24),
+    inset 0 -0.032em 0 rgb(0 0 0 / 0.2),
+    0 0.08em 0.18em rgb(0 0 0 / 0.4),
+    0 0.26em 0.62em rgb(0 0 0 / 0.34);
+}
+
+/* ---- Body captions -------------------------------------------------- */
+
+.segment {
+  @include segment-typography(
+    $font-family: 'Inter Variable',
+    $font-size: 3.3cqh,
+    $font-weight: 700,
+    $letter-spacing: -0.02em,
+    $line-height: 1.25,
+    $color: #f7f4ee,
+  );
+}
+
+.line {
+  @include fitted-line(0.86);
+}
+
+.line + .line {
+  margin-top: var(--tscaps-line-spacing, 0em);
+}
+
+.word {
+  @include word-layout(0.09em);
+  position: relative;
+  text-shadow:
+    soft-drop-shadow(0.04, 0.25),
+    0 0 0.55em rgb(0 0 0 / calc(var(--tscaps-contrast-shadow, 0.45) * 0.9));
+  @include declared.animation('maren-focus-in', 'word', $keyframes: ('maren-focus-in',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-focus-in 0.16s var(--on-word-being-narrated-starts, 0s) cubic-bezier(0.2, 0.85, 0.3, 1) both,
+  );
+}
+
+/* Names, numbers and accents in the body land as archival-paper clippings,
+   each tilted deterministically by its position so the caption reads like a
+   documentary cut without ever changing between frames or in export. */
+#{$body} .word:is(.entity, .accent, .number, .stat):not(.detached-word-fragment) {
+  @include paper-card;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  padding: 0.08em 0.26em 0.1em;
+  margin-inline: calc(var(--tscaps-word-spacing, 0.09em) + 0.04em);
+  rotate: calc(sin((var(--word-index, 0) * 2.3 + var(--segment-index, 0) * 1.7 + 0.6) * 1rad) * var(--tscaps-cutout-tilt, 2.2) * 1deg);
+  @include declared.animation('maren-cutout-slap', 'word', $keyframes: ('maren-cutout-slap',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-cutout-slap var(--tscaps-slap-duration, 0.22s) var(--on-word-being-narrated-starts, 0s) linear both,
+  );
+}
+
+/* Stressed words in the body switch to the coloured editorial banner in
+   italic serif, padded generously on the right for the italic lean and at
+   the bottom for descenders. */
+#{$body} .word.emphasis:not(.detached-word-fragment) {
+  @include accent-card;
+  font-family: var(--tscaps-key-font-family, 'Fraunces Variable');
+  font-style: italic;
+  font-weight: 700;
+  font-size: 1.12em;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  padding: 0.08em 0.34em 0.14em 0.28em;
+  margin-inline: calc(var(--tscaps-word-spacing, 0.09em) + 0.05em);
+  rotate: calc(sin((var(--word-index, 0) * 1.9 + var(--segment-index, 0) * 2.5 + 1.4) * 1rad) * var(--tscaps-cutout-tilt, 2.2) * -1.05deg);
+  @include declared.animation('maren-cutout-slap', 'word', $keyframes: ('maren-cutout-slap',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-cutout-slap var(--tscaps-slap-duration, 0.22s) var(--on-word-being-narrated-starts, 0s) linear both,
+  );
+}
+
+#{$lone-emphasis} .word.emphasis:not(.detached-word-fragment) {
+  font-size: 1.55em;
+  padding: 0.1em 0.38em 0.17em 0.32em;
+}
+
+/* ---- Headline cutouts (`spotlight` mode) ---------------------------- */
+
+/* Stacked three-tone collage: archival paper clippings lead in, the isolated
+   hero word sits slightly forward on a giant coloured editorial banner in
+   italic serif, and the closing row drops to dark-ink clippings so the stack
+   reads like pasted documentary strips. */
+#{$poster} {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.04;
+}
+
+#{$poster}:has(.word.peak),
+#{$poster}.opens-with-isolated-line {
+  align-items: flex-start;
+  text-align: left;
+}
+
+#{$poster} .line {
+  width: fit-content;
+  margin-inline: 0;
+  position: relative;
+  z-index: 1;
+}
+
+#{$poster} .line + .line {
+  margin-top: calc(var(--tscaps-line-spacing, 0em) + 0.06em);
+}
+
+/* Supporting rows: heavy tight uppercase paper clippings that slap down word
+   by word. Sized from each line's own measured width so a wide row never
+   clips past the frame edges. */
+#{$poster} .line:not(.isolated-line) {
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-size: min(1.32em, calc(0.76 * 100cqw / var(--line-width-em, 5)));
+}
+
+#{$poster} .line:not(.isolated-line) .word:not(.detached-word-fragment) {
+  @include paper-card;
+  padding: 0.14em 0.25em 0.16em;
+  margin-inline: 0;
+  rotate: calc(sin((var(--word-index, 0) * 2.4 + var(--segment-index, 0) * 1.3 + 0.5) * 1rad) * var(--tscaps-cutout-tilt, 2.2) * 0.55deg);
+  @include declared.animation('maren-strip-slap', 'word', $keyframes: ('maren-strip-slap',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-strip-slap calc(var(--tscaps-slap-duration, 0.22s) * 0.82) var(--on-word-being-narrated-starts, 0s) linear both,
+  );
+}
+
+#{$poster} .line:not(.isolated-line) .word + .word {
+  margin-left: calc(var(--tscaps-word-spacing, 0.09em) * 0.9);
+}
+
+/* A closing row under the hero banner switches to dark ink clippings for a
+   three-tone documentary stack (paper → crimson banner → ink). When the
+   headline opens on its banner, the row below stays bright archival paper
+   for contrast against dark footage. */
+#{$poster}:not(.opens-with-isolated-line) .isolated-line + .line .word:not(.detached-word-fragment) {
+  @include ink-card;
+}
+
+/* The hero word: a giant coloured editorial banner in italic serif sitting
+   slightly in front of the neighbouring strips so its shadow falls across
+   their edges without obscuring any letters. */
+#{$poster} .isolated-line {
+  z-index: 2;
+  font-family: var(--tscaps-key-font-family, 'Fraunces Variable');
+  font-style: italic;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  line-height: 0.98;
+  font-size: clamp(2.15em, calc(0.74 * 100cqw / var(--line-width-em, 3.5)), 4.4em);
+}
+
+#{$poster} .line + .isolated-line {
+  margin-top: calc(var(--tscaps-line-spacing, 0em) - 0.04em);
+}
+
+#{$poster} .isolated-line + .line {
+  margin-top: calc(var(--tscaps-line-spacing, 0em) - 0.03em);
+}
+
+#{$poster} .isolated-line .word:not(.detached-word-fragment) {
+  @include accent-card;
+  padding: 0.1em 0.36em 0.18em 0.3em;
+  margin-inline: 0;
+  rotate: calc(cos(var(--segment-index, 0) * 3.14159rad) * var(--tscaps-cutout-tilt, 2.2) * -0.85deg);
+  @include declared.animation('maren-hero-stamp', 'word', $keyframes: ('maren-hero-stamp',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-hero-stamp var(--tscaps-slap-duration, 0.22s) var(--on-word-being-narrated-starts, 0s) linear both,
+  );
+}
+
+/* A short headline with no lifted hero word keeps oversized paper clippings
+   and turns its stressed word (or closing word when none is stressed) into
+   the coloured banner so even a two-word hook reads as a headline card. */
+#{$poster}:not(:has(.isolated-line)) .line {
+  font-size: min(2.05em, calc(0.76 * 100cqw / var(--line-width-em, 5)));
+}
+
+#{$poster}:not(:has(.isolated-line)) .word.emphasis:not(.detached-word-fragment),
+#{$poster}:not(:has(.isolated-line)):not(:has(.word.emphasis)) .word.last-word-in-segment:not(.detached-word-fragment) {
+  @include accent-card;
+  font-family: var(--tscaps-key-font-family, 'Fraunces Variable');
+  font-style: italic;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  padding: 0.1em 0.34em 0.16em 0.28em;
+  rotate: calc(var(--tscaps-cutout-tilt, 2.2) * -0.85deg);
+  @include declared.animation('maren-hero-stamp', 'word', $keyframes: ('maren-hero-stamp',));
+  @include declared.plays(
+    'word',
+    $entrance: maren-hero-stamp var(--tscaps-slap-duration, 0.22s) var(--on-word-being-narrated-starts, 0s) linear both,
+  );
+}
+
+/* ---- Motion --------------------------------------------------------- */
+
+@keyframes maren-focus-in {
+  0% {
+    opacity: 0;
+    filter: blur(0.07em);
+    transform: translateY(0.16em) scale(0.95);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+
+@keyframes maren-cutout-slap {
+  0% {
+    opacity: 0;
+    transform: scale(1.26) translateY(-0.14em) rotate(4deg);
+    animation-timing-function: cubic-bezier(0.28, 0, 0.68, 0.4);
+  }
+  44% {
+    opacity: 1;
+    transform: scale(0.95) translateY(0.02em) rotate(-0.7deg);
+    animation-timing-function: cubic-bezier(0.25, 0.7, 0.45, 1);
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.02) translateY(0) rotate(0.25deg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes maren-strip-slap {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) translateY(-0.1em) rotate(2.5deg);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.7, 0.4);
+  }
+  48% {
+    opacity: 1;
+    transform: scale(0.965) translateY(0.015em) rotate(-0.4deg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes maren-hero-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.32) translateY(-0.14em) rotate(4.2deg);
+    animation-timing-function: cubic-bezier(0.26, 0, 0.68, 0.36);
+  }
+  44% {
+    opacity: 1;
+    transform: scale(0.945) translateY(0.025em) rotate(-0.85deg);
+    animation-timing-function: cubic-bezier(0.22, 0.75, 0.42, 1);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.02) translateY(0) rotate(0.22deg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}

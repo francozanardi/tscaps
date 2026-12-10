@@ -11,7 +11,7 @@ import { GraphicPresetThumbnailStore } from '@core/graphics/store/GraphicPresetT
  */
 
 function presetOf(id: string, aspectRatio: number): GraphicPreset {
-  const graphic: Graphic = { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio, moments: [], presetId: null, hidesCaptions: false };
+  const graphic: Graphic = { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio, moments: [], presetId: null, hidesCaptions: false, assets: {} };
   return { id, name: id, description: '', category: null, graphic, box: { kind: 'full' }, motion: { entrance: null, exit: null }, sounds: [], style: null };
 }
 

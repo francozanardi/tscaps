@@ -1,22 +1,19 @@
 import { useMemo } from 'react';
-import { Ban, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
-  SHOT_TRANSITION_KINDS,
   SHOT_TRANSITION_RECOMMENDED_DURATION_SEC,
   type ShotTransition,
   type ShotTransitionKind,
 } from '@core/shots/domain/ShotTransition';
 import { ShotTransitionSanitizer } from '@core/shots/domain/ShotTransitionSanitizer';
 import { Slider } from '@ui/_shared/components/controls/fields/Slider';
-import { AnimationCardGrid } from '@ui/_shared/components/element-fields/AnimationCardGrid';
-import { ElementAnimationCard } from '@ui/_shared/components/element-fields/ElementAnimationCard';
 import { usePopoverNav } from '@ui/_shared/components/Popover/usePopoverNav';
 import { useEditorAudioMix } from '@ui/_shared/contexts/EditorStoreContext';
 import { useShots } from '@ui/_shared/contexts/modules/ShotsContext';
 import { AnchoredSoundList } from '@ui/pages/editor/features/audio/components/AnchoredSoundList';
 import { useAnchoredSoundsPresenter } from '@ui/pages/editor/features/audio/hooks/useAnchoredSoundsPresenter';
 import { POPOVER_ITEM } from '@ui/pages/editor/features/transcript/transcript-classes';
-import { ShotTransitionIcon } from '@ui/pages/editor/features/shots/components/ShotTransitionIcon';
+import { ShotTransitionCards } from '@ui/pages/editor/features/shots/components/ShotTransitionCards';
 import { useShotTransitionReplay } from '@ui/pages/editor/features/shots/hooks/useShotTransitionReplay';
 
 interface ShotTransitionPanelProps {
@@ -25,28 +22,12 @@ interface ShotTransitionPanelProps {
   transition: ShotTransition | null;
 }
 
-export const SHOT_TRANSITION_LABELS: Readonly<Record<ShotTransitionKind, string>> = {
-  'flash': 'Flash',
-  'fade-white': 'Dip to white',
-  'fade-black': 'Dip to black',
-  'blur': 'Blur',
-  'whip': 'Whip',
-  'whip-up': 'Whip up',
-  'spin': 'Spin',
-  'shake': 'Shake',
-  'glitch': 'Glitch',
-  'wipe': 'Wipe',
-  'iris': 'Iris',
-};
-
-const GLYPH_SIZE = 22;
-const ICON_SIZE = 48;
 // As tall as the room the popover has, scrolling past it: the sound list below the cards can grow. The
 // scrollbar's room is kept whether it shows or not, so nothing moves when it appears.
-const PANEL_CLASS = 'w-[344px] max-w-[calc(100vw-32px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto '
+export const SHOT_TRANSITION_PANEL_CLASS = 'w-[344px] max-w-[calc(100vw-32px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto '
   + '[scrollbar-gutter:stable] p-3 flex flex-col gap-3 '
   + 'thin-scroll [scrollbar-width:thin] [scrollbar-color:rgb(var(--color-fg-faint)/0.25)_transparent]';
-const TITLE_CLASS = 'm-0 font-mono text-2xs uppercase tracking-[0.06em] text-fg-faint';
+export const SHOT_TRANSITION_TITLE_CLASS = 'm-0 font-mono text-2xs uppercase tracking-[0.06em] text-fg-faint';
 const SOUND_TITLE_CLASS = 'm-0 text-xs text-fg-secondary';
 /** The popover screen that picks a sound for the cut. */
 export const SHOT_TRANSITION_SOUND_SCREEN = 'sound';
@@ -86,25 +67,9 @@ export function ShotTransitionPanel({ shotId, transition }: ShotTransitionPanelP
   };
 
   return (
-    <div className={PANEL_CLASS}>
-      <p className={TITLE_CLASS}>Transition</p>
-      <AnimationCardGrid label="Transition" fixedColumns>
-        <ElementAnimationCard
-          label="None"
-          selected={transition === null}
-          icon={<Ban size={GLYPH_SIZE} strokeWidth={1.5} />}
-          onSelect={() => pick(null)}
-        />
-        {SHOT_TRANSITION_KINDS.map((kind) => (
-          <ElementAnimationCard
-            key={kind}
-            label={SHOT_TRANSITION_LABELS[kind]}
-            selected={transition?.kind === kind}
-            icon={<ShotTransitionIcon kind={kind} size={ICON_SIZE} />}
-            onSelect={() => pick(kind)}
-          />
-        ))}
-      </AnimationCardGrid>
+    <div className={SHOT_TRANSITION_PANEL_CLASS}>
+      <p className={SHOT_TRANSITION_TITLE_CLASS}>Transition</p>
+      <ShotTransitionCards selected={transition?.kind ?? null} onPick={pick} />
       {transition !== null && (
         <>
           <Slider

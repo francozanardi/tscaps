@@ -45,7 +45,9 @@ export class EditWordTagsAction {
       pos.wordIdx,
       [replacement],
     );
-    const nextDocument = this.deriver.reapplyEffects(edited, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const withEffects = this.deriver.reapplyEffects(edited, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const nextDocument = this.deriver.retag(withEffects, snap.sheets, geometry);
 
     this.store.commit('Change word tags', 'word-tags:' + wordId);
     this.store.patch({ document: nextDocument });

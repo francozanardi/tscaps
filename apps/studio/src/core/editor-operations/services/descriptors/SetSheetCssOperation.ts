@@ -12,8 +12,12 @@ import type { SheetRefResolver } from '@core/editor-operations/services/SheetRef
 import type { UpdateSheetCssOverrideAction } from '@core/sheets/actions/style/UpdateSheetCssOverrideAction';
 import type { UpdateSheetFiltersSvgOverrideAction } from '@core/sheets/actions/style/UpdateSheetFiltersSvgOverrideAction';
 import type { Sheet } from '@core/sheets/domain/Sheet';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
 
 const MAX_CSS_CHARS = 200_000;
+
+const RESTRICTED_CODE_WRITE_MESSAGE =
+  'This template does not allow editing its CSS or SVG filters. Use style controls, typography, position, or effects instead.';
 
 /**
  * `set_sheet_css`: puts CSS in place of a sheet's whole template CSS,
@@ -52,6 +56,7 @@ export class SetSheetCssOperation implements EditorOperation {
     private readonly refresh: RefreshDocumentAction,
     private readonly checker: SheetCssWriteChecker,
     private readonly reflow: CaptionReflowDetector,
+    private readonly templateAccessPolicy: TemplateAccessPolicy,
   ) {}
 
   async run(input: unknown): Promise<OperationResult> {
@@ -65,6 +70,13 @@ export class SetSheetCssOperation implements EditorOperation {
     if (!resolved.ok) return this.refused([resolved.problem]);
     const sheet = resolved.value;
     const sheetRef = this.parser.formatOf('sheet', sheet.id);
+    if (!this.templateAccessPolicy.canAccessCode(sheet.template)) {
+      return this.refused([{
+        severity: 'error',
+        ref: sheetRef,
+        message: RESTRICTED_CODE_WRITE_MESSAGE,
+      }]);
+    }
     const refusals = [
       ...(typeof css === 'string' ? this.checker.refusals(sheet, css) : []),
       ...(typeof filtersSvg === 'string' ? this.checker.filtersRefusals(filtersSvg) : []),

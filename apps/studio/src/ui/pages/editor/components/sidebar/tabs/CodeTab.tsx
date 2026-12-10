@@ -7,8 +7,13 @@ import { TemplateSourceEditor } from '@ui/pages/editor/components/sidebar/tabs/T
 import { useSheets } from '@ui/_shared/contexts/modules/SheetsContext';
 import { useRendering } from '@ui/_shared/contexts/modules/RenderingContext';
 import { useCurrentTheme } from '@ui/_shared/hooks/useCurrentTheme';
+import { useTemplateAccess } from '@ui/_shared/hooks/useTemplateAccess';
+import { Lock } from 'lucide-react';
 
 const TEMPLATE_GUIDE_URL = 'https://github.com/francozanardi/tscaps/blob/main/templates/AUTHORING.md';
+
+const RESTRICTED_CODE_MESSAGE =
+  'This template does not allow viewing or editing CSS and SVG filters.';
 
 type CodeSubTab = 'css' | 'filters';
 
@@ -26,7 +31,10 @@ export const CodeTab = memo(function CodeTab({ sheetScope }: CodeTabProps) {
   const sheets = useSheets();
   const { svgFilterDefinitionsParser, templateContractValidator } = useRendering();
   const currentTheme = useCurrentTheme();
+  const templateAccess = useTemplateAccess();
+  const restrictedCodeMessage = RESTRICTED_CODE_MESSAGE;
   const { activeSheet } = sheetScope;
+  const codeAllowed = templateAccess.canAccessCode(activeSheet.template);
 
   const cssExtensions = useMemo(() => [cssLang()], []);
   const xmlExtensions = useMemo(() => [xmlLang()], []);
@@ -74,6 +82,26 @@ export const CodeTab = memo(function CodeTab({ sheetScope }: CodeTabProps) {
   }, [svgFilterDefinitionsParser, templateContractValidator, contractContext]);
 
   const [activeSubTab, setActiveSubTab] = useState<CodeSubTab>('css');
+
+  if (!codeAllowed) {
+    return (
+      <EditorTab title="Code" sheetScope={sheetScope}>
+        <div className="flex flex-col items-start gap-3 p-4 mt-2 rounded-xs bg-surface-1 border border-edge-subtle">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-2 border border-edge-subtle text-fg-secondary">
+            <Lock size={15} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-medium text-fg-primary m-0">
+              Template code is locked
+            </p>
+            <p className="text-xs text-fg-muted m-0 leading-relaxed">
+              {restrictedCodeMessage}
+            </p>
+          </div>
+        </div>
+      </EditorTab>
+    );
+  }
 
   return (
     <EditorTab title="Code" sheetScope={sheetScope} onResetToTemplate={handleReset}>

@@ -13,6 +13,8 @@ interface TemplatePreviewCaptionProps {
   readonly letterSplitter: WordSplitter | null;
   /** The side of the caption its emojis paint in a row on, or `null` to keep each inside its word. */
   readonly emojiSide: DecorationPlacementSide | null;
+  /** Zero-based segment index in multi-segment previews (defaults to `0`). */
+  readonly segmentIndex?: number;
 }
 
 /**
@@ -27,13 +29,19 @@ interface TemplatePreviewCaptionProps {
  * them the `var()` call invalidates the whole `animation` shorthand and
  * any `opacity:0` base state stays hidden.
  */
-export function TemplatePreviewCaption({ caption, time, letterSplitter, emojiSide }: TemplatePreviewCaptionProps) {
+export function TemplatePreviewCaption({
+  caption,
+  time,
+  letterSplitter,
+  emojiSide,
+  segmentIndex = 0,
+}: TemplatePreviewCaptionProps) {
   const { segment } = caption;
   const segTime = segment.time;
   return (
     <div
       className={segment.getCssClasses(time).join(' ')}
-      style={segment.getCssVariables(time, { segmentIndex: 0 }) as CSSProperties}
+      style={segment.getCssVariables(time, { segmentIndex }) as CSSProperties}
     >
       {emojiSide === 'above' && <EmojiRow segment={segment} time={time} side="above" />}
       {segment.lines.map((line) => (

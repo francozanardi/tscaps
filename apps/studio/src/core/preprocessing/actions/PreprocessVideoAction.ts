@@ -6,7 +6,7 @@ import { MAIN_SHEET_ID } from '@core/sheets/domain/Sheet';
 import type { TranscribePreference } from '@core/transcription/domain/TranscribePreference';
 import type { UntranscribedRegionsStore } from '@core/transcription/store/UntranscribedRegionsStore';
 import type { AssignCaptionModesAction } from '@core/caption-modes/actions/AssignCaptionModesAction';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { TranscribeAction } from '@core/transcription/actions/TranscribeAction';
 import type { ReadSubtitleFileAction } from '@core/transcription/actions/ReadSubtitleFileAction';
 import type { SubtitleFile } from '@core/transcription/domain/SubtitleFile';
@@ -92,7 +92,7 @@ export class PreprocessVideoAction {
     private readonly applyMultipleSpeakers: ApplyMultipleSpeakersAction,
     private readonly applyTextDirection: ApplyTextDirectionAction,
     private readonly assignCaptionModes: AssignCaptionModesAction,
-    private readonly refresh: RefreshDocumentAction,
+    private readonly layOut: RunApplyTimeRulesAction,
     private readonly previewProxyStage: PreviewProxyStage,
     private readonly persistence: PreprocessPersistence,
     private readonly admission: SourceVideoAdmission,
@@ -248,7 +248,7 @@ export class PreprocessVideoAction {
     this.applyMultipleSpeakers.execute(store, options.multipleSpeakers);
     this.applyTextDirection.execute(store);
     this.assignCaptionModes.execute(store);
-    this.refresh.execute(store);
+    this.layOut.execute(store);
   }
 
   private async tagSession(store: EditorStore, transcribed: Document): Promise<void> {

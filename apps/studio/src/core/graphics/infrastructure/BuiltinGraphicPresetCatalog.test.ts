@@ -57,7 +57,7 @@ window.playAll = async (moments) => {
     const errors = [];
     const player = await factory.open(graphic.document, { widthPx, heightPx, fps: 30, seed: 1, durationSec: 3, params }, (message) => {
       if (message.level !== 'log') errors.push(message.text);
-    });
+    }, 1, {});
     const declaredMoments = player.moments.map((moment) => moment.id);
     const drawnShares = [];
     for (const moment of moments) {

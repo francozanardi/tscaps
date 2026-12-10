@@ -9,6 +9,7 @@ interface PendingCall {
   readonly resolve: (result: unknown) => void;
   readonly reject: (error: Error) => void;
   readonly timer: NodeJS.Timeout;
+  readonly onStep: ((step: string) => void) | undefined;
 }
 
 /** An answer the page posts back, as the page's automation bridge writes it. */
@@ -17,6 +18,12 @@ interface PageAnswer {
   readonly ok: boolean;
   readonly result?: unknown;
   readonly error?: { readonly name: string; readonly message: string };
+}
+
+/** What the page posts while a call runs: the step it is at, under the call's id. */
+interface PageStep {
+  readonly id: number;
+  readonly step: string;
 }
 
 /**
@@ -60,7 +67,7 @@ export class AutomationRelay implements PageChannel {
     for (const waiter of this.connectedWaiters.splice(0)) waiter();
   }
 
-  async call(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+  async call(method: string, params: unknown, timeoutMs: number, onStep?: (step: string) => void): Promise<unknown> {
     const stream = this.stream;
     if (stream === null) throw new EditorPageCallFailedError(method, 'the editor page is not connected', null);
     const id = this.nextId++;
@@ -69,7 +76,7 @@ export class AutomationRelay implements PageChannel {
         this.pending.delete(id);
         reject(new EditorPageCallFailedError(method, `the editor page gave no answer within ${Math.round(timeoutMs / 1000)} s`, null));
       }, timeoutMs);
-      this.pending.set(id, { method, resolve, reject, timer });
+      this.pending.set(id, { method, resolve, reject, timer, onStep });
     });
     stream.write(`data: ${JSON.stringify({ id, method, params })}\n\n`);
     return answer;
@@ -87,6 +94,12 @@ export class AutomationRelay implements PageChannel {
     }
     const error = answer.error ?? { name: 'Error', message: 'the page answered with no error' };
     call.reject(new EditorPageCallFailedError(call.method, error.message, error.name));
+  }
+
+  /** Passes on the step the page says a call is at. A step for a call nobody waits for any more, or one that is not text, is dropped. */
+  noteStep(note: PageStep): void {
+    if (typeof note.step !== 'string') return;
+    this.pending.get(note.id)?.onStep?.(note.step);
   }
 
   /** Ends the stream and fails every call still waiting. */

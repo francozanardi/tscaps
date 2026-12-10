@@ -102,7 +102,7 @@ the skill's references: an agent that loads no skills gets the tools and the ser
 | Option | What it does |
 |---|---|
 | `--root <folder>` | Another folder the server may read videos from and write exports to. Repeatable. |
-| `--headless` | Never show the page: a headless browser, for a machine with no screen or a run nobody watches. |
+| `--headless` | Never show the page: a headless browser, for a machine with no screen or a run nobody watches. It keeps its profile in your cache folder (`~/.cache/tscaps-mcp/browser-profile` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows), so the Whisper model is downloaded once. |
 | `--browser <path>` | The browser to open the page in, instead of the one found. |
 | `--browser-arg <arg>` | An argument added to that browser's command line. Repeatable. |
 | `--dist <folder>` | Where the built editor is. Defaults to `../dist` next to this folder. |
@@ -113,7 +113,7 @@ the skill's references: an agent that loads no skills gets the tools and the ser
 | Tool | What it does |
 |---|---|
 | `open_video` | Opens a video, with its captions from an SRT, VTT or JSON file of word timings, or transcribed in the browser by the Whisper model it names (`small` by default). |
-| `wait_for_job` | Waits for an `open_video` or `export_video` that takes longer than a tool call. |
+| `wait_for_job` | Waits for an `open_video` or `export_video` that takes longer than a tool call. While `open_video` runs, it says the step: the Whisper model being downloaded when the browser does not have it yet, the transcription, or a conversion the person has to answer in the page. |
 | `get_status` | What the editor shows now: the project, its video, any error. |
 | One tool per operation (`get_project`, `get_transcript`, `set_caption_typography`, `add_graphic`, `set_framing`, `cut_video`…) | The editor's operations, with their own descriptions and input schemas. Each edit is a checkpoint you can undo; edits run under one `checkpoint` key make one. |
 | `render_frames` | Pictures of the output at chosen moments, painted as the export paints them, also written as PNG files; `region` zooms on a part. |

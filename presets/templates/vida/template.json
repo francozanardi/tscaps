@@ -109,15 +109,20 @@
           "cutAfterTag": "emphasis"
         }
       ],
+      "derivedTaggers": [
+        {
+          "type": "isolated-word",
+          "minLetters": 4,
+          "minSecondsOnScreen": 0.9,
+          "allowFirstWord": true,
+          "onlyAtEnds": true,
+          "minSegmentWords": 3,
+          "minLineChars": 3,
+          "maxEdgeSpreadEm": 0.15
+        }
+      ],
       "lineSplitter": {
-        "type": "isolated-word",
-        "minLetters": 4,
-        "minSecondsOnScreen": 0.9,
-        "allowFirstWord": true,
-        "onlyAtEnds": true,
-        "minSegmentWords": 3,
-        "minLineChars": 3,
-        "maxEdgeSpreadEm": 0.15
+        "type": "isolated-word"
       }
     }
   },

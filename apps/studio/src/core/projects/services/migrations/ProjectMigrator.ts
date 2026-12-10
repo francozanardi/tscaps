@@ -36,6 +36,8 @@ import { ProjectV35ToV36Migration } from '@core/projects/services/migrations/Pro
 import { ProjectV36ToV37Migration } from '@core/projects/services/migrations/ProjectV36ToV37Migration';
 import { ProjectV37ToV38Migration } from '@core/projects/services/migrations/ProjectV37ToV38Migration';
 import { ProjectV38ToV39Migration } from '@core/projects/services/migrations/ProjectV38ToV39Migration';
+import { ProjectV39ToV40Migration } from '@core/projects/services/migrations/ProjectV39ToV40Migration';
+import { ProjectV40ToV41Migration } from '@core/projects/services/migrations/ProjectV40ToV41Migration';
 import { StoredFontStackReader } from '@core/fonts/services/StoredFontStackReader';
 import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
 import { ProjectV17ToV18Migration } from '@core/projects/services/migrations/ProjectV17ToV18Migration';
@@ -117,6 +119,8 @@ export class ProjectMigrator {
     this.register(new ProjectV36ToV37Migration());
     this.register(new ProjectV37ToV38Migration());
     this.register(new ProjectV38ToV39Migration());
+    this.register(new ProjectV39ToV40Migration());
+    this.register(new ProjectV40ToV41Migration());
   }
 
   /**

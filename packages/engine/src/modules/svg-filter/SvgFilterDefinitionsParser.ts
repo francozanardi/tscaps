@@ -1,7 +1,45 @@
 import { SvgFilter } from '@modules/svg-filter/SvgFilter';
 import { SvgFilterDefinitions } from '@modules/svg-filter/SvgFilterDefinitions';
 
-const SMIL_TAGS: ReadonlyArray<string> = ['animate', 'animateTransform', 'animateMotion', 'set'];
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
+const SMIL_TAGS: ReadonlySet<string> = new Set([
+  'animate',
+  'animateTransform',
+  'animateMotion',
+  'set',
+]);
+
+// Complete closed set of W3C SVG Filter Effects primitive and helper
+// elements, excluding `feImage` (which can reference external resources).
+const ALLOWED_FILTER_PRIMITIVES: ReadonlySet<string> = new Set([
+  'feBlend',
+  'feColorMatrix',
+  'feComponentTransfer',
+  'feComposite',
+  'feConvolveMatrix',
+  'feDiffuseLighting',
+  'feDisplacementMap',
+  'feDistantLight',
+  'feDropShadow',
+  'feFlood',
+  'feFuncA',
+  'feFuncB',
+  'feFuncG',
+  'feFuncR',
+  'feGaussianBlur',
+  'feMerge',
+  'feMergeNode',
+  'feMorphology',
+  'feOffset',
+  'fePointLight',
+  'feSpecularLighting',
+  'feSpotLight',
+  'feTile',
+  'feTurbulence',
+]);
 
 const COMMENT_RE = /<!--[\s\S]*?-->/g;
 
@@ -15,10 +53,11 @@ const COMMENT_RE = /<!--[\s\S]*?-->/g;
  * so the parsed bodies don't carry comments into the rendered SVG
  * payload.
  *
- * SMIL animation elements (`<animate>`, `<set>`, `<animateTransform>`,
- * `<animateMotion>`) are rejected. They don't tick when the SVG is
- * decoded as an image, which produces a frozen filter instead of a
- * playing one — invariably a bug.
+ * Only standard SVG filter primitive elements are accepted inside a
+ * `<filter>`, and event-handler (`on*`), link (`href` / `*:href`), and
+ * inline `style` attributes are rejected everywhere in the filter
+ * subtree. SMIL animation elements are rejected with a dedicated error
+ * because they do not tick when an SVG is decoded as an image.
  */
 export class SvgFilterDefinitionsParser {
   parse(source: string): SvgFilterDefinitions {
@@ -30,11 +69,15 @@ export class SvgFilterDefinitionsParser {
     }
     const serializer = new XMLSerializer();
     const filters = Array.from(doc.querySelectorAll('filter')).map((el) => {
+      if (el.namespaceURI !== SVG_NAMESPACE) {
+        throw new Error('Every <filter> must be in the SVG namespace');
+      }
       const id = el.getAttribute('id');
       if (!id) {
         throw new Error('Every <filter> must have an id attribute');
       }
-      this.assertNoSmil(el, id);
+      this.assertSafeAttributes(el, id);
+      this.assertSafeSubtree(el, id);
       const body = Array.from(el.childNodes).map((n) => serializer.serializeToString(n)).join('');
       return new SvgFilter(id, this.attributesExceptId(el), body);
     });
@@ -49,13 +92,35 @@ export class SvgFilterDefinitionsParser {
     return attributes;
   }
 
-  private assertNoSmil(filterEl: Element, filterId: string): void {
-    for (const tag of SMIL_TAGS) {
-      if (filterEl.querySelector(tag)) {
+  private assertSafeSubtree(parent: Element, filterId: string): void {
+    for (const node of Array.from(parent.childNodes)) {
+      if (node.nodeType === TEXT_NODE) continue;
+      if (node.nodeType !== ELEMENT_NODE) {
+        throw new Error(`Unsupported XML node inside <filter id="${filterId}">.`);
+      }
+      const element = node as Element;
+      if (SMIL_TAGS.has(element.localName)) {
         throw new Error(
-          `<${tag}> is not supported inside <filter id="${filterId}">. ` +
+          `<${element.localName}> is not supported inside <filter id="${filterId}">. ` +
           `SMIL animations don't tick in image-decoded SVG. ` +
           `Animate via CSS keyframes that swap between filter variants instead.`,
+        );
+      }
+      if (element.namespaceURI !== SVG_NAMESPACE || !ALLOWED_FILTER_PRIMITIVES.has(element.localName)) {
+        throw new Error(`<${element.tagName}> is not allowed inside <filter id="${filterId}">.`);
+      }
+      this.assertSafeAttributes(element, filterId);
+      this.assertSafeSubtree(element, filterId);
+    }
+  }
+
+  private assertSafeAttributes(element: Element, filterId: string): void {
+    for (const attribute of Array.from(element.attributes)) {
+      const local = attribute.localName.toLowerCase();
+      const full = attribute.name.toLowerCase();
+      if (local.startsWith('on') || local === 'href' || full.endsWith(':href') || local === 'style') {
+        throw new Error(
+          `Attribute "${attribute.name}" on <${element.tagName}> is not allowed inside <filter id="${filterId}">.`,
         );
       }
     }

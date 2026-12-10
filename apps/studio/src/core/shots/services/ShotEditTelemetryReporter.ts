@@ -9,8 +9,8 @@ import type { TelemetryEventProperties } from '@shared/telemetry';
 /** How the partition into shots was changed. */
 export type ShotPartitionEditKind = 'repropose' | 'split' | 'join' | 'move-boundary';
 
-/** Where a file was put on a shot from; `assistant` when the assistant put it there. */
-export type ShotFileOrigin = 'shot-picker' | 'shot-upload' | 'bin-drop' | 'bin-current-shot' | 'layer-replace' | 'assistant';
+/** Where a file was put on a shot from; `selection` over shots picked together, `assistant` when the assistant put it there. */
+export type ShotFileOrigin = 'shot-picker' | 'shot-upload' | 'bin-drop' | 'bin-current-shot' | 'layer-replace' | 'selection' | 'assistant';
 
 /** Where layers were taken off their shots from; `assistant` when the assistant took them off. */
 export type ShotLayerRemovalOrigin = 'popover' | 'selection' | 'inspector' | 'delete-key' | 'assistant';
@@ -20,6 +20,12 @@ export type ShotLayerLayoutField = 'layout' | 'fit' | 'backdrop' | 'side' | 'sub
 
 /** Where the camera was picked for: a shot's own video, or a layer's file. */
 export type ShotCameraTargetKind = 'shot' | 'layer';
+
+/** Where a camera was picked from: one shot's own *Camera* tab, or the shots picked together. */
+export type ShotCameraOrigin = 'shot' | 'selection';
+
+/** Where a transition was picked: on one cut, or on the cuts into shots picked together. */
+export type ShotTransitionOrigin = 'shot' | 'selection';
 
 /** A gesture on the notice that a shot's own camera places the picture. */
 export type OwnCameraNoticeAction = 'follow-frame' | 'edit-camera';
@@ -59,9 +65,9 @@ export class ShotEditTelemetryReporter {
     this.capture('shot_partition_edited', { kind: 'repropose', made_real: false, max_shot_sec: maxShotSec, discarded_edits: discardedEdits });
   }
 
-  /** A file was shown on a shot: a new layer, or the file of one already there. */
-  filePlaced(role: ShotLayerRole, mediaType: MediaAssetType | null, effect: 'added' | 'replaced', origin: ShotFileOrigin): void {
-    this.capture('shot_file_placed', { role, media_type: mediaType, effect, origin });
+  /** A file was shown on a shot, or over `shotCount` shots: a new layer, or the file of one already there. */
+  filePlaced(role: ShotLayerRole, mediaType: MediaAssetType | null, effect: 'added' | 'replaced', origin: ShotFileOrigin, shotCount = 1): void {
+    this.capture('shot_file_placed', { role, media_type: mediaType, effect, origin, shot_count: shotCount });
   }
 
   /** A file could not be shown on a shot. */
@@ -88,14 +94,26 @@ export class ShotEditTelemetryReporter {
     this.capture('shot_layer_transition_set', { layout, edge, kind, layer_count: layerCount });
   }
 
-  /** A transition into a shot was picked; null kinds are plain cuts. */
-  transitionSet(kind: string | null, previousKind: string | null, withSound: boolean): void {
-    this.capture('shot_transition_set', { kind: kind ?? 'cut', previous_kind: previousKind ?? 'cut', with_sound: withSound });
+  /**
+   * A transition was picked into one shot or `count` shots at once; null
+   * kinds are plain cuts, and `previousKind` is `'mixed'` where the cuts
+   * did not all have the same one.
+   */
+  transitionSet(kind: string | null, previousKind: string | null, withSound: boolean, origin: ShotTransitionOrigin, count: number): void {
+    this.capture('shot_transition_set', {
+      kind: kind ?? 'cut', previous_kind: previousKind ?? 'cut', with_sound: withSound, origin, shot_count: count,
+    });
   }
 
-  /** A camera preset was picked; null presets are none. */
-  cameraSet(target: ShotCameraTargetKind, preset: string | null, previousPreset: string | null): void {
-    this.capture('shot_camera_set', { target, preset: preset ?? 'none', previous_preset: previousPreset ?? 'none' });
+  /**
+   * A camera preset was picked on `count` shots or layers at once; null
+   * presets are none, and `previousPreset` is `'mixed'` where they did
+   * not all have the same one.
+   */
+  cameraSet(target: ShotCameraTargetKind, preset: string | null, previousPreset: string | null, origin: ShotCameraOrigin, count: number): void {
+    this.capture('shot_camera_set', {
+      target, preset: preset ?? 'none', previous_preset: previousPreset ?? 'none', origin, shot_count: count,
+    });
   }
 
   ownCameraNoticeActed(action: OwnCameraNoticeAction): void {

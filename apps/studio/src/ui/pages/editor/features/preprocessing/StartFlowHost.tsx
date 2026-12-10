@@ -43,9 +43,9 @@ export function StartFlowHost({ onBack }: StartFlowHostProps) {
   // merely holds is not up for transcription.
   const candidate = useMemo(
     () => (open && state.video.file !== null && !state.video.isProbing
-      ? { durationSeconds: state.video.duration, isSourceReadable: state.video.isSourceReadable }
+      ? { durationSeconds: state.video.duration, isSourceReadable: state.video.isSourceReadable, sizeBytes: state.video.size }
       : null),
-    [open, state.video.file, state.video.isProbing, state.video.duration, state.video.isSourceReadable],
+    [open, state.video.file, state.video.isProbing, state.video.duration, state.video.isSourceReadable, state.video.size],
   );
   const validation = useVideoValidation(
     preprocessing.videoValidator,

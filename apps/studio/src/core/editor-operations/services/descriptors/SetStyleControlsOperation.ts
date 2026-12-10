@@ -6,15 +6,19 @@ import type { OperationProblem, OperationResult } from '@core/editor-operations/
 import type { ActiveSheetEditRunner } from '@core/editor-operations/services/ActiveSheetEditRunner';
 import type { CaptionReflowDetector } from '@core/editor-operations/services/CaptionReflowDetector';
 import type { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { OperationInput } from '@core/editor-operations/services/OperationInput';
 import type { SheetRefResolver } from '@core/editor-operations/services/SheetRefResolver';
-import { FONT_STACKS } from '@core/fonts/domain/FontStackCatalog';
+import { FontStack } from '@core/fonts/domain/FontStack';
+import { DEFAULT_FONT_STACK_ID } from '@core/fonts/domain/FontStackCatalog';
 import type { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
 import type { UpdateStyleControlAction } from '@core/sheets/actions/style/UpdateStyleControlAction';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { ControlField, ControlValue } from '@core/templates/domain/definition/ControlField';
-
-type StyleControlInput = string | number | boolean;
+import {
+  StyleControlValueChecker,
+  type StyleControlInputValue as StyleControlInput,
+} from '@core/sheets/services/StyleControlValueChecker';
 
 /** One value of the input, with the control of the sheet's template it is for and the value the control will hold. */
 interface ControlWrite {
@@ -27,13 +31,7 @@ type CheckedWrites =
   | { readonly ok: true; readonly value: ReadonlyArray<ControlWrite> }
   | { readonly ok: false; readonly problems: ReadonlyArray<OperationProblem> };
 
-const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const MAX_TEXT_CHARS = 200;
-// What the panel's slider spans when the template names no bound.
-const DEFAULT_MIN = 0;
-const DEFAULT_MAX = 100;
 const LISTED_AT_MOST = 15;
-const FONT_FAMILIES = FONT_STACKS.map((stack) => stack.faces.latin);
 
 /**
  * `set_style_controls`: sets style controls of a sheet's template, the
@@ -61,6 +59,7 @@ export class SetStyleControlsOperation implements EditorOperation {
   });
 
   readonly inputSchema = this.input.jsonSchema();
+  private readonly checker = new StyleControlValueChecker();
 
   constructor(
     private readonly sheets: SheetRefResolver,
@@ -69,6 +68,7 @@ export class SetStyleControlsOperation implements EditorOperation {
     private readonly activeSheetEdits: ActiveSheetEditRunner,
     private readonly updateStyleControl: UpdateStyleControlAction,
     private readonly fonts: FontStackLibrary,
+    private readonly fontResolver: OperationFontResolver,
     private readonly refresh: RefreshDocumentAction,
     private readonly reflow: CaptionReflowDetector,
   ) {}
@@ -115,69 +115,39 @@ export class SetStyleControlsOperation implements EditorOperation {
     const problems: OperationProblem[] = [];
     for (const [id, value] of entries) {
       const field = sheet.template.styleControls.find((candidate) => candidate.id === id);
-      const wrong = field === undefined ? this.unknownControl(sheet, id) : this.valueProblem(field, value);
-      if (wrong !== null) problems.push(this.problem(wrong));
-      else if (field !== undefined) writes.push({ field, value, stored: this.storedValueOf(field, value) });
+      if (field === undefined) {
+        problems.push(this.problem(this.unknownControl(sheet, id)));
+        continue;
+      }
+      const checked = this.checkedValue(sheet, field, value);
+      if (!checked.ok) problems.push(this.problem(checked.message));
+      else writes.push({ field, value, stored: checked.stored });
     }
     return problems.length > 0 ? { ok: false, problems } : { ok: true, value: writes };
   }
 
   private unknownControl(sheet: Sheet, id: string): string {
-    const known = sheet.template.styleControls.map((field) => this.summary(field));
+    const known = sheet.template.styleControls.map((field) => this.checker.summary(field));
     const shown = known.slice(0, LISTED_AT_MOST).join(', ');
     const more = known.length > LISTED_AT_MOST ? ', … (list_catalog for all)' : '';
     return `${sheet.template.metadata.name} has no control "${id}". Its controls: ${shown || 'none'}${more}.`;
   }
 
-  /** What the control holds once given `value`, a value that fits it. */
-  private storedValueOf(field: ControlField, value: StyleControlInput): ControlValue {
-    if (field.type === 'font' && typeof value === 'string') {
-      const stack = this.catalogStackNamed(value);
-      if (stack !== undefined) return this.fonts.stackFor(stack.id).toSnapshot();
+  private checkedValue(
+    sheet: Sheet,
+    field: ControlField,
+    value: StyleControlInput,
+  ): { readonly ok: true; readonly stored: ControlValue } | { readonly ok: false; readonly message: string } {
+    if (field.type !== 'font') {
+      const wrong = this.checker.problemWith(field, value);
+      return wrong === null ? { ok: true, stored: value } : { ok: false, message: wrong };
     }
-    return value;
-  }
-
-  /** What is wrong with `value` for `field`, or null when it fits. */
-  private valueProblem(field: ControlField, value: StyleControlInput): string | null {
-    switch (field.type) {
-      case 'color':
-        return typeof value === 'string' && HEX_COLOR.test(value) ? null : `${field.id} takes a colour as #rrggbb or #rrggbbaa, not ${JSON.stringify(value)}.`;
-      case 'integer':
-        return typeof value === 'number' && Number.isInteger(value) && this.inRange(field, value) ? null : `${this.summary(field)} does not take ${JSON.stringify(value)}.`;
-      case 'float':
-        return typeof value === 'number' && Number.isFinite(value) && this.inRange(field, value) ? null : `${this.summary(field)} does not take ${JSON.stringify(value)}.`;
-      case 'toggle':
-        return typeof value === 'boolean' ? null : `${field.id} is a toggle: give true or false.`;
-      case 'select':
-        return (field.options ?? []).some((option) => option.value === value) ? null : `${this.summary(field)} does not take ${JSON.stringify(value)}.`;
-      case 'text':
-        return typeof value === 'string' && value.length <= MAX_TEXT_CHARS ? null : `${field.id} takes text of at most ${MAX_TEXT_CHARS} characters.`;
-      case 'image':
-        return `${field.id} is an image control, which cannot be set here.`;
-      case 'font':
-        return typeof value === 'string' && this.catalogStackNamed(value) !== undefined ? null : `${field.id} takes one of the fonts: ${FONT_FAMILIES.join(', ')}.`;
+    if (typeof value !== 'string') {
+      return { ok: false, message: `${field.id} takes a font family name (list_catalog fonts lists bundled and uploaded fonts).` };
     }
-  }
-
-  /** The catalog's stack whose Latin face, or whose id, is `name` in any case. */
-  private catalogStackNamed(name: string): (typeof FONT_STACKS)[number] | undefined {
-    const wanted = name.toLowerCase();
-    return FONT_STACKS.find((stack) => stack.faces.latin.toLowerCase() === wanted || stack.id === wanted);
-  }
-
-  private inRange(field: ControlField, value: number): boolean {
-    return value >= (field.min ?? DEFAULT_MIN) && value <= (field.max ?? DEFAULT_MAX);
-  }
-
-  /** A control as a caller reads it: its id, then its type with its range and unit, or its options. */
-  private summary(field: ControlField): string {
-    if (field.type === 'integer' || field.type === 'float') {
-      const unit = field.unit === undefined ? '' : ` ${field.unit}`;
-      return `${field.id} (${field.type} ${field.min ?? DEFAULT_MIN} to ${field.max ?? DEFAULT_MAX}${unit})`;
-    }
-    if (field.type === 'select') return `${field.id} (${(field.options ?? []).map((option) => option.value).join(' | ')})`;
-    return `${field.id} (${field.type})`;
+    const base = FontStack.fromStoredFaces(sheet.styleValues.values[field.id] ?? field.default) ?? this.fonts.stackFor(DEFAULT_FONT_STACK_ID);
+    const resolved = this.fontResolver.applyToStack(base, value, this.fontResolver.activeSlotsOf(sheet.scripts));
+    return resolved.ok ? { ok: true, stored: resolved.stack.toSnapshot() } : { ok: false, message: resolved.message };
   }
 
   private problem(message: string): OperationProblem {

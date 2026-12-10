@@ -296,7 +296,7 @@ export const TranscriptPanel = memo(function TranscriptPanel(props: TranscriptPa
     bulkAnchorRef.current = null;
     setBulkTarget(target);
     onBulkModeChange(true);
-    bulkTelemetry.entered();
+    bulkTelemetry.entered(target);
   }, [onBulkModeChange, bulkTelemetry]);
 
   const exitBulkMode = useCallback(() => {

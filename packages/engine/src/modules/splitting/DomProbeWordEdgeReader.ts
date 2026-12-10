@@ -99,7 +99,7 @@ export class DomProbeWordEdgeReader implements WordEdgeReader {
     this.ensureProbe();
     this.syncProbe();
     _segment!.className = [Segment.CSS_CLASS, ...segmentClasses].join(' ');
-    _liftedWord!.className = [Word.CSS_CLASS, LineState.NOT_NARRATED_YET, ...wordClasses].join(' ');
+    _liftedWord!.className = [Word.CSS_CLASS, LineState.NOT_NARRATED_YET, StructureTag.ISOLATED_WORD, ...wordClasses].join(' ');
     const style = getComputedStyle(_liftedWord!);
     const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     this.requestFontLoad(font);

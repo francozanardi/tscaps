@@ -3,10 +3,11 @@ import type { AnimationValue } from '@core/elements/domain/AnimationValue';
 import { SHEET_ANIMATION_SCOPES } from '@core/elements/domain/ElementAnimationScope';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { SheetAnimation } from '@core/sheets/domain/SheetAnimation';
-import type { TypographyConfig } from '@core/sheets/domain/TypographyConfig';
 import type { ControlField, ControlValue } from '@core/templates/domain/definition/ControlField';
+import type { FontFaceSlot } from '@core/fonts/domain/FontScript';
 import type { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
 import type { AnimationReadout, ElementStyleReadout } from '@core/editor-operations/services/ElementStyleReadout';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import type { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 
 
@@ -38,12 +39,14 @@ export class SheetReadout {
     private readonly parser: EditorRefParser,
     private readonly styles: ElementStyleReadout,
     private readonly format: ReadoutFormatter,
+    private readonly fonts: OperationFontResolver,
   ) {}
 
   /** Everything about `sheet`, a sheet of the project `state`. */
   detail(sheet: Sheet, state: EditorState): Record<string, unknown> {
     const { template } = sheet;
     const animations = this.animationsOf(sheet);
+    const activeSlots = this.fonts.activeSlotsOf(sheet.scripts);
     return {
       ref: this.parser.formatOf('sheet', sheet.id),
       kind: 'sheet',
@@ -55,10 +58,10 @@ export class SheetReadout {
         ? {}
         : { preset: template.variants[sheet.resolveVariantIndex()]?.label, presets: template.variants.map((variant) => variant.label) }),
       segments: this.segmentCountOf(sheet, state),
-      typography: this.typographyOf(sheet.typographyConfig),
+      typography: this.typographyOf(sheet, activeSlots),
       position: this.positionOf(sheet),
       effects: this.effectsOf(sheet),
-      styleControls: template.styleControls.map((control) => this.styleControlOf(control, sheet.styleValues.values[control.id])),
+      styleControls: template.styleControls.map((control) => this.styleControlOf(control, sheet.styleValues.values[control.id], activeSlots)),
       ...(animations === null ? {} : { animations }),
       cssOverride: sheet.cssOverride === null ? null : this.format.text(sheet.cssOverride),
       ...(sheet.filtersSvgOverride === null ? {} : { filtersSvgOverride: this.format.text(sheet.filtersSvgOverride) }),
@@ -79,13 +82,14 @@ export class SheetReadout {
 
   /** The settings of `sheet` the assistant sets, valued as {@link detail} answers them. */
   settingsOf(sheet: Sheet): SheetSettingsReadout {
+    const activeSlots = this.fonts.activeSlotsOf(sheet.scripts);
     return {
-      typography: this.typographyOf(sheet.typographyConfig),
+      typography: this.typographyOf(sheet, activeSlots),
       position: this.positionOf(sheet),
       effects: this.effectsOf(sheet),
       styleControls: Object.fromEntries(sheet.template.styleControls.map((control) => [
         control.id,
-        this.format.value(sheet.styleValues.values[control.id] ?? control.default),
+        this.format.value(sheet.styleValues.values[control.id] ?? control.default, activeSlots),
       ])),
     };
   }
@@ -119,9 +123,13 @@ export class SheetReadout {
   }
 
   /** Sizes in cqh (% of the frame's height), spacings in em; a spacing at 0 and a style left off are left out. */
-  private typographyOf(typography: TypographyConfig): Record<string, unknown> {
+  private typographyOf(sheet: Sheet, activeSlots: ReadonlyArray<FontFaceSlot>): Record<string, unknown> {
+    const typography = sheet.typographyConfig;
+    const latinOnly = activeSlots.length === 1 && activeSlots[0] === 'latin';
     return {
-      font: typography.fontStack.familyFor('latin'),
+      ...(latinOnly
+        ? { font: typography.fontStack.familyFor('latin') }
+        : { fonts: Object.fromEntries(activeSlots.map((slot) => [slot, typography.fontStack.familyFor(slot)])) }),
       sizeCqh: this.format.share(typography.fontSize),
       weight: typography.fontWeight,
       ...(typography.letterSpacing === 0 ? {} : { letterSpacingEm: this.format.share(typography.letterSpacing) }),
@@ -135,12 +143,16 @@ export class SheetReadout {
     };
   }
 
-  private styleControlOf(control: ControlField, value: ControlValue | undefined): Record<string, unknown> {
+  private styleControlOf(
+    control: ControlField,
+    value: ControlValue | undefined,
+    activeSlots: ReadonlyArray<FontFaceSlot>,
+  ): Record<string, unknown> {
     return {
       id: control.id,
       label: control.label,
       kind: control.type,
-      value: this.format.value(value ?? control.default),
+      value: this.format.value(value ?? control.default, activeSlots),
       ...(control.min === undefined ? {} : { min: control.min }),
       ...(control.max === undefined ? {} : { max: control.max }),
       ...(control.step === undefined ? {} : { step: control.step }),

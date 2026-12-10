@@ -1,3 +1,4 @@
+import { NO_GRAPHIC_ASSETS } from '@core/graphics/domain/GraphicAssets';
 import type { GraphicCheckFrame, GraphicCheckReport } from '@core/graphics/domain/GraphicCheckReport';
 import type { GraphicDocument } from '@core/graphics/domain/GraphicDocument';
 import type { GraphicPlayer } from '@core/graphics/domain/GraphicPlayer';
@@ -55,7 +56,7 @@ export class GraphicCheck {
   }
 
   private open(document: GraphicDocument, stage: GraphicStage, transcript: GraphicMessageTranscript, signal: AbortSignal): Promise<GraphicPlayer> {
-    const opening = this.players.open(document, stage, (message) => transcript.record(message), BOX_SIZE);
+    const opening = this.players.open(document, stage, (message) => transcript.record(message), BOX_SIZE, NO_GRAPHIC_ASSETS);
     const timeout = `it was not ready within ${OPEN_TIMEOUT_MS} ms; code that never finishes as it starts, such as a loop with no end, does that`;
     return this.within(opening, signal, OPEN_TIMEOUT_MS, timeout, (late) => late.dispose());
   }

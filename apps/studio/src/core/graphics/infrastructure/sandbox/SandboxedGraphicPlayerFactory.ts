@@ -1,4 +1,5 @@
 import { GraphicOpenFailedError } from '@core/graphics/domain/errors/GraphicOpenFailedError';
+import type { GraphicAssets } from '@core/graphics/domain/GraphicAssets';
 import type { GraphicDocument } from '@core/graphics/domain/GraphicDocument';
 import type { GraphicMessage } from '@core/graphics/domain/GraphicMessage';
 import type { GraphicPlayer } from '@core/graphics/domain/GraphicPlayer';
@@ -26,10 +27,11 @@ export class SandboxedGraphicPlayerFactory implements GraphicPlayerFactory {
     stage: GraphicStage,
     onMessage: (message: GraphicMessage) => void,
     pictureScale: number,
+    assets: GraphicAssets,
   ): Promise<GraphicPlayer> {
     const fontFaceCss = await this.fontFaces.build(document, stage);
     const picture = this.pictureSizeOf(stage, pictureScale);
-    const player = new SandboxedGraphicPlayer(this.container, this.page.build(document, stage, fontFaceCss, picture), stage, picture, onMessage);
+    const player = new SandboxedGraphicPlayer(this.container, this.page.build(document, stage, fontFaceCss, picture), stage, picture, assets, onMessage);
     try {
       await player.load();
     } catch (error) {

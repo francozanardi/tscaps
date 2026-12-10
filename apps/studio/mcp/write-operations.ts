@@ -33,7 +33,7 @@ const build = new BuiltEditorLocator().locate(options.dist, options.base ?? null
 if (build === null) throw new Error(`No built editor at ${options.dist}: run pnpm build first.`);
 const relay = new AutomationRelay();
 const server = new LoopbackEditorServer(build, randomBytes(24).toString('base64url'), relay, new FileDestinations(), new MediaShelf(), 0);
-const session = new EditorSession(server, relay, new PlaywrightBrowserLauncher(true, options.browser ?? null), options.editor);
+const session = new EditorSession(server, relay, new PlaywrightBrowserLauncher(true, options.browser ?? null, null), options.editor);
 
 await server.start();
 try {

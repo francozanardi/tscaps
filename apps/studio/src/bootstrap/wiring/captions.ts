@@ -3,6 +3,8 @@ import { CaptionsTextEditTelemetryReporter } from '@core/captions/services/Capti
 import { WordTagEditTelemetryReporter } from '@core/captions/services/WordTagEditTelemetryReporter';
 import type { EditorStore } from '@core/editor/store/EditorStore';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
+import type { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
 import { EditWordTextAction } from '@core/captions/actions/words/EditWordTextAction';
 import { EditWordTimeAction } from '@core/captions/actions/words/EditWordTimeAction';
@@ -39,6 +41,8 @@ export interface CaptionsDependencies {
   readonly store: EditorStore;
   readonly deriver: DocumentDeriver;
   readonly refresh: RefreshDocumentAction;
+  readonly runApplyTimeRules: RunApplyTimeRulesAction;
+  readonly applyTimeTags: ApplyTimeTagWriter;
   readonly telemetry: TelemetryModule;
 }
 
@@ -56,7 +60,7 @@ export type CaptionsModule = ReturnType<typeof bootCaptions>;
  * `actions.segments` surface.
  */
 export function bootCaptions(deps: CaptionsDependencies) {
-  const { store, deriver, refresh } = deps;
+  const { store, deriver, refresh, applyTimeTags } = deps;
   const videoDurationProvider = () => store.snapshot().video.duration;
   const textEditReporter = new CaptionsTextEditTelemetryReporter(deps.telemetry.telemetry, store);
   const wordTagEditReporter = new WordTagEditTelemetryReporter(deps.telemetry.telemetry, store);
@@ -88,16 +92,16 @@ export function bootCaptions(deps: CaptionsDependencies) {
         clear: new ClearDecorationAction(store, deriver),
       },
       segments: {
-        applyStructureEdit: new ApplyStructureEditAction(store, deriver, relocatedWordClamp, textEditReporter),
-        applySmartEdit: new ApplySmartSegmentEditAction(store, deriver, videoDurationProvider, textEditReporter),
-        splitAtCursor: new SplitSegmentAtCursorAction(store, deriver, videoDurationProvider),
-        mergeWithSibling: new MergeSegmentWithSiblingAction(store, deriver, videoDurationProvider, cutAwareDocumentBuilder),
+        applyStructureEdit: new ApplyStructureEditAction(store, deriver, relocatedWordClamp, textEditReporter, applyTimeTags),
+        applySmartEdit: new ApplySmartSegmentEditAction(store, deriver, videoDurationProvider, textEditReporter, applyTimeTags),
+        splitAtCursor: new SplitSegmentAtCursorAction(store, deriver, videoDurationProvider, applyTimeTags),
+        mergeWithSibling: new MergeSegmentWithSiblingAction(store, deriver, videoDurationProvider, applyTimeTags, cutAwareDocumentBuilder),
         editTime: new EditSegmentTimeAction(store, deriver, segmentTimeBounds),
         shiftTime: new ShiftSegmentsTimeAction(store, deriver, segmentTimeBounds),
         redistributeWords: new RedistributeSegmentWordsAction(store, deriver),
         insert: new InsertSegmentAction(store, deriver, videoDurationProvider, segmentHardTime, segmentTimeBounds, cutAwareDocumentBuilder),
         resetLayout: new ResetSegmentLayoutAction(store, refresh),
-        resetSheetLayout: new ResetSheetLayoutAction(store, refresh),
+        resetSheetLayout: new ResetSheetLayoutAction(store, deps.runApplyTimeRules),
         setSelectedBehindActorOverride: new SetSelectedSegmentsBehindActorOverrideAction(store, deps.telemetry.telemetry),
         setHidden: new SetSegmentsHiddenAction(store, deriver),
         setHideBriefScenes: new SetHideBriefScenesAction(store, deriver),

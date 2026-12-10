@@ -11,6 +11,8 @@ export interface AutomationChannel {
   /** Starts receiving calls; `onCall` runs once per call, in arrival order. Call once. */
   listen(onCall: (call: AutomationCall) => void): void;
   answer(answer: AutomationAnswer): Promise<void>;
+  /** Tells the program the step the call `callId` is at, while it runs. */
+  reportStep(callId: number, step: string): Promise<void>;
   /**
    * Writes `bytes` at `position` of the file the program named `fileId`.
    * Resolves once the program has them. Writes to one file are made one

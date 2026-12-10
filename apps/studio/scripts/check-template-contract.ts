@@ -22,11 +22,20 @@ const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..
 const templatesDir = join(repoRoot, 'presets', 'templates');
 const publicTemplatesDir = join(repoRoot, 'apps/studio/public/templates');
 
-function listTemplateFolders(): string[] {
+function listStandardTemplateFolders(): string[] {
   return readdirSync(templatesDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_'))
     .map((entry) => entry.name)
     .sort();
+}
+
+function listTemplateFolders(): string[] {
+  const standard = listStandardTemplateFolders();
+  return standard;
+}
+
+function resolveTemplateDir(name: string): string {
+  return join(templatesDir, name);
 }
 
 function listAssetIds(): Set<string> {
@@ -96,7 +105,7 @@ function controlIdsOf(controls: unknown): string[] {
 }
 
 function validateTemplate(validator: TemplateContractValidator, name: string): ContractViolation[] {
-  const dir = join(templatesDir, name);
+  const dir = resolveTemplateDir(name);
   // Validate the built CSS: it's what the runtime reads and it holds
   // every `var(--tscaps-*)` reference resolved through the expander.
   // Requires `pnpm --filter @tscaps/studio-close presets:build` to
@@ -174,10 +183,11 @@ function checkPosters(): string[] {
 
 
 function previewOf(id: string): TemplateCategoryPreview | undefined {
-  const json = JSON.parse(readFileSync(join(templatesDir, id, 'template.json'), 'utf8')) as { category?: string };
+  const json = JSON.parse(readFileSync(join(resolveTemplateDir(id), 'template.json'), 'utf8')) as { category?: string };
   const category = TEMPLATE_CATEGORIES[json.category as TemplateCategory] as (typeof TEMPLATE_CATEGORIES)[TemplateCategory] | undefined;
   return category?.preview;
 }
+
 
 
 function main(): void {

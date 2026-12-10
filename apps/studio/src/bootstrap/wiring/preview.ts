@@ -43,6 +43,7 @@ import { PreviewProxyDownloadStore } from '@core/preview/store/PreviewProxyDownl
 import { PreviewProxyGenerationStore } from '@core/preview/store/PreviewProxyGenerationStore';
 import { GeneratePreviewProxyAction } from '@core/preview/actions/GeneratePreviewProxyAction';
 import { PreviewResolutionCap } from '@core/preview/services/PreviewResolutionCap';
+import { ShownPictureMoment } from '@core/preview/services/ShownPictureMoment';
 import { EditorStorePreviewCutsSource } from '@bootstrap/wiring/EditorStorePreviewCutsSource';
 import type { WorkerErrorMonitor } from '@core/_shared/workers/WorkerErrorMonitor';
 import type { AppErrorClassifier } from '@core/errors/services/AppErrorClassifier';
@@ -54,7 +55,7 @@ import type { TelemetryModule } from '@bootstrap/wiring/telemetry';
 import { buildGifOpener } from '@bootstrap/wiring/gifs';
 
 // What every staged proxy's file name starts with: what the sweep of earlier page loads' leftovers looks for.
-const PREVIEW_PROXY_FILE_PREFIX = 'preview-proxy-';
+export const PREVIEW_PROXY_FILE_PREFIX = 'preview-proxy-';
 const PREVIEW_MAX_LONGEST_SIDE_PX = 1280;
 /** How far ahead of the playhead audio layers are scheduled, as the video's own sound is. */
 const AUDIO_LAYER_LOOK_AHEAD_SEC = 1;
@@ -236,6 +237,7 @@ function buildFootageLayer(loader: MediaBunnyPreviewSourceLoader, resolutionCap:
     resolutionCap,
     new CanvasFootageCompositor(footageGrader),
     buildGifOpener(PREVIEW_MAX_LONGEST_SIDE_PX),
+    new ShownPictureMoment(),
   );
 }
 

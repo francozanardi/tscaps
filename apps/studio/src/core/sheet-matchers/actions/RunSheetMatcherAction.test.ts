@@ -19,6 +19,7 @@ import { InlineEmojiPunctuationAbsorber } from '@core/effect/services/InlineEmoj
 import { SegmentVisibilityResolver } from '@core/editor/services/SegmentVisibilityResolver';
 import { EditorStoreSegmentVisibilitySettings } from '@core/editor/services/EditorStoreSegmentVisibilitySettings';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { SheetCssVarsBuilder } from '@core/sheets/services/SheetCssVarsBuilder';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
@@ -52,13 +53,18 @@ function sheetWith(id: string, effects: readonly EffectConfig[]): Sheet {
     {} as BehindActorTemplateConfig,
     effects,
     [],
-    { type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 },
+    { type: 'isolated-word' },
     [],
     [],
     {} as SvgFilterDefinitions,
     '',
     '',
     [],
+    [],
+    null,
+    [],
+    undefined,
+    [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }],
   );
   return Sheet.fromTemplate(id, id, null, template, 'ltr');
 }
@@ -83,6 +89,7 @@ function action(store: EditorStore): RunSheetMatcherAction {
   const deriver = new DocumentDeriver(
     [],
     new SegmentSplitterRegistry(new TagConditionParser()),
+    new DerivedTaggerRegistry(new TagConditionParser()),
     new LineSplitterRegistry(new TagConditionParser()),
     new EffectRegistry(),
     { build: () => ({}) } as unknown as SheetCssVarsBuilder,

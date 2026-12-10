@@ -46,6 +46,12 @@ export interface GapFreeEffectConfig {
 export interface RemovePunctuationEffectConfig {
   readonly type: 'remove_punctuation';
   readonly enabled: boolean;
+  /**
+   * The marks stripped from the end of each word, each a literal string
+   * (`'...'`, `'?'`). Absent means the default set, which keeps `?` and
+   * `!`.
+   */
+  readonly marks?: readonly string[];
 }
 
 export interface SmartPunctuationEffectConfig {

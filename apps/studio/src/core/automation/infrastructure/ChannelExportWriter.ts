@@ -1,6 +1,7 @@
 import type { OutputFormat, RenderOutputChunk } from '@tscaps/engine';
 import type { AutomationChannel } from '@core/automation/domain/AutomationChannel';
 import type { ExportFileOutcome } from '@core/automation/domain/ExportFileTarget';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
 
 /** Bytes gathered before they are sent: a run of the file that follows on from where it starts. */
@@ -46,10 +47,10 @@ export class ChannelExportWriter implements ExportWriter {
     });
   }
 
-  async finalize(): Promise<File | null> {
+  async finalize(): Promise<ExportDelivery> {
     await this.flush();
     this.ending = { kind: 'written', bytes: this.size };
-    return null;
+    return { kind: 'saved' };
   }
 
   async abort(): Promise<void> {

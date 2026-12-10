@@ -1,6 +1,7 @@
 import type { Segment, Word } from '@tscaps/engine';
 import type { EditorState } from '@core/editor/domain/EditorState';
 import type { CaptionEmojis } from '@core/editor-operations/services/ShownDecorationReader';
+import { APPLY_TIME_TAG_NAMES } from '@core/apply-time-rules/domain/ApplyTimeTag';
 
 /** What a word carries besides its text and times; only the parts it has. */
 export interface WordMarks {
@@ -45,10 +46,13 @@ export class CaptionMarks {
    * The word's marks, or null when it carries none. Its emoji is marked as
    * `emojis` says: on screen, a suggestion its caption would show, or not
    * at all. A word of a segment cut whole is not marked cut on its own.
+   * Its tags leave out the apply-time ones (`rest`, `loose`), which only say
+   * how the template decided its caption and are set again when the
+   * template is applied; `rest` drops away when the lines are set by hand.
    */
   ofWord(word: Word, segment: Segment, state: EditorState, emojis: CaptionEmojis): WordMarks | null {
     const marks: WordMarks = {};
-    const tags = [...word.semanticTags].map((tag) => tag.name);
+    const tags = [...word.semanticTags].map((tag) => tag.name).filter((name) => !APPLY_TIME_TAG_NAMES.has(name));
     if (tags.length > 0) marks.tags = tags;
     if (word.decoration !== null && emojis.shown.has(word.decoration.id)) {
       marks.emoji = word.decoration.glyph;

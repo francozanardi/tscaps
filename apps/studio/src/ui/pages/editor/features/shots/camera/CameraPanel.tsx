@@ -5,6 +5,7 @@ import type { ShotCameraEnd } from '@core/shots/actions/SetShotCameraAction';
 import type { ElementControlValue } from '@core/elements/services/css/ElementControlCssWriter';
 import type { AudioAnchor } from '@core/audio-mix/domain/AudioAnchor';
 import type { ShotCameraTarget } from '@core/shots/domain/ShotCameraTarget';
+import type { ShotCameraOrigin } from '@core/shots/services/ShotEditTelemetryReporter';
 import { Section } from '@ui/_shared/components/controls/sections/Section';
 import { AnimationCardGrid } from '@ui/_shared/components/element-fields/AnimationCardGrid';
 import { ElementAnimationCard } from '@ui/_shared/components/element-fields/ElementAnimationCard';
@@ -35,11 +36,22 @@ export interface CameraPicture {
 }
 
 interface CameraPanelProps {
-  target: ShotCameraTarget;
-  /** The style the camera is written into: the shot's video's, or the layer's. */
-  styleId: string;
-  /** Where the camera's sounds are anchored. */
-  soundAnchor: AudioAnchor;
+  /**
+   * The cameras edited, one or several together: what a pick, a framing
+   * or a value is written on. The first is the one whose values are
+   * shown, and whose moment is played.
+   */
+  targets: ReadonlyArray<ShotCameraTarget>;
+  /** The style each of `targets` keeps its camera in, in the same order: a shot's video's, or a layer's. */
+  styleIds: ReadonlyArray<string>;
+  /** What a preset is picked on, where that is not `targets`: shots picked together, some of which run on another's video. */
+  pickTargets?: ReadonlyArray<ShotCameraTarget> | undefined;
+  /** Where the camera was opened from, as reported when a preset is picked. */
+  origin?: ShotCameraOrigin | undefined;
+  /** Shown over the cameras: what picking one would replace. */
+  notice?: ReactNode;
+  /** Where the camera's sounds are anchored; null for several cameras, whose sounds are their own. */
+  soundAnchor: AudioAnchor | null;
   /** Where what the camera films starts and ends on the output. */
   outputStartSec: number;
   outputEndSec: number;
@@ -91,6 +103,11 @@ const BOX_FIELD_IDS: ReadonlySet<string> = new Set(['zoom', 'start-x', 'end-x', 
  * camera, its preset's among them, listed as every sound on an anchor
  * is.
  *
+ * Several cameras edited together show the first's values, a field
+ * they do not share marked as such; where they do not share a preset,
+ * none reads as picked, and only picking one is offered. Their sounds
+ * are each camera's own, so none are listed.
+ *
  * Picking a preset — the one held included, which changes nothing —
  * plays it from its start in the preview, with its sound, as far as the
  * move goes and a moment more. Taking hold of a box instead pauses on
@@ -98,8 +115,11 @@ const BOX_FIELD_IDS: ReadonlySet<string> = new Set(['zoom', 'start-x', 'end-x', 
  * playing again.
  */
 export const CameraPanel = memo(function CameraPanel({
-  target,
-  styleId,
+  targets,
+  styleIds,
+  pickTargets,
+  origin = 'shot',
+  notice,
   soundAnchor,
   outputStartSec,
   outputEndSec,
@@ -113,9 +133,18 @@ export const CameraPanel = memo(function CameraPanel({
   const { shots, projectId } = useEditorState();
   const timeMap = useRenderTimeMap();
   const replayRange = useRangeReplay();
+  const target = targets[0]!;
+  const styleId = styleIds[0]!;
   const style = shots.layerStyles.get(styleId);
   const form = useShotLayerMotionForm();
   const animation = style?.animations?.[CAMERA];
+  const animations = useMemo(
+    () => styleIds.map((id) => shots.layerStyles.get(id)?.animations?.[CAMERA]),
+    [styleIds, shots.layerStyles],
+  );
+  // Cameras edited together that do not share a preset show none picked, and offer nothing but picking one.
+  const presetMixed = new Set(animations.map((each) => each?.presetId ?? null)).size > 1;
+  const mixedFieldIds = useMemo(() => form.mixedFieldIds(animations), [form, animations]);
   const camera = useMemo(() => form.cameraOf(style?.fields, animation), [form, style?.fields, animation]);
   const takeover = useShotLayerTakeover(style);
   const moveTaken = takeover.motion.has(CAMERA);
@@ -129,8 +158,8 @@ export const CameraPanel = memo(function CameraPanel({
   const following = follow?.selected === true;
   // A shot with no camera still has a place to look along the axis the output frame crops it; only a camera goes closer.
   const placedWithoutCamera = camera.presetId === null && target.kind === 'shot' && (picture.span.x > 1 || picture.span.y > 1);
-  const placeable = placedWithoutCamera
-    || (camera.presetId !== null && (camera.start.scale > 1 || camera.end.scale > 1 || anchor !== null));
+  const placeable = !presetMixed && (placedWithoutCamera
+    || (camera.presetId !== null && (camera.start.scale > 1 || camera.end.scale > 1 || anchor !== null)));
   const audioMix = useAudioMix();
   const soundsPresenter = useAnchoredSoundsPresenter();
 
@@ -139,7 +168,8 @@ export const CameraPanel = memo(function CameraPanel({
   const store = useEditor().store;
   const playShot = useCallback((durationSec: number | null) => {
     const outputEnd = durationSec === null ? outputEndSec : Math.min(outputEndSec, outputStartSec + durationSec + SETTLE_SEC);
-    const leadSec = Math.max(0, ...soundsPresenter.effectsOn(store.snapshot().audio, soundAnchor).map(({ start }) => -start.offsetSec));
+    const sounds = soundAnchor === null ? [] : soundsPresenter.effectsOn(store.snapshot().audio, soundAnchor);
+    const leadSec = Math.max(0, ...sounds.map(({ start }) => -start.offsetSec));
     replayRange(timeMap.toSourceTime(Math.max(0, outputStartSec - leadSec)), timeMap.toSourceTime(outputEnd), true);
   }, [timeMap, outputStartSec, outputEndSec, replayRange, store, soundsPresenter, soundAnchor]);
   // Puts on screen, paused, the frame a box shows: the shot's first for the start, the move's last for the end.
@@ -154,28 +184,29 @@ export const CameraPanel = memo(function CameraPanel({
 
   // A move's length goes through the camera, which keeps its sound on it; the rest is the preset's own.
   const setField = useCallback((controlId: string, value: ElementControlValue) => {
-    if (controlId === 'duration' && typeof value === 'number') actions.setCamera.setDuration(target, value);
-    else actions.setLayerAnimation.setParam([styleId], CAMERA, controlId, value);
-  }, [actions, target, styleId]);
+    if (controlId === 'duration' && typeof value === 'number') actions.setCamera.setDuration(targets, value);
+    else actions.setLayerAnimation.setParam(styleIds, CAMERA, controlId, value);
+  }, [actions, targets, styleIds]);
 
   // Picking the preset the shot has changes nothing and plays it again, as the user left it.
   const pick = useCallback((presetId: string | null) => {
     if (following) follow?.onLeave();
-    const kept = !following && presetId !== null && presetId === camera.presetId;
-    actions.setCamera.pick(target, presetId);
+    const kept = !following && !presetMixed && presetId !== null && presetId === camera.presetId;
+    actions.setCamera.pick(pickTargets ?? targets, presetId, origin);
     const preset = form.presets(CAMERA).find((candidate) => candidate.id === presetId) ?? null;
     const ownDuration = preset?.controls.find((control) => control.id === 'duration')?.defaultValue;
     if (preset !== null) playShot(kept ? camera.durationSec : typeof ownDuration === 'number' ? ownDuration : null);
-  }, [actions, target, form, playShot, camera, following, follow]);
+  }, [actions, targets, pickTargets, origin, form, playShot, camera, following, follow, presetMixed]);
 
   return (
     <div className="flex flex-col">
       <Section title="Camera">
+        {notice}
         <CustomizedFieldOverlay customized={moveTaken} label="Camera">
         <AnimationCardGrid label="Camera">
           <ElementAnimationCard
             label="None"
-            selected={!following && camera.presetId === null}
+            selected={!following && !presetMixed && camera.presetId === null}
             icon={<Ban size={GLYPH_SIZE} strokeWidth={1.5} />}
             onSelect={() => pick(null)}
           />
@@ -194,7 +225,7 @@ export const CameraPanel = memo(function CameraPanel({
             <ElementAnimationCard
               key={preset.id}
               label={form.labelOf(preset)}
-              selected={!following && camera.presetId === preset.id}
+              selected={!following && !presetMixed && camera.presetId === preset.id}
               icon={<span dangerouslySetInnerHTML={{ __html: preset.icon }} />}
               onSelect={() => pick(preset.id)}
             />
@@ -220,8 +251,8 @@ export const CameraPanel = memo(function CameraPanel({
               end={camera.moves() ? camera.end : null}
               anchor={anchor}
               zoomable={!placedWithoutCamera}
-              onFraming={(end, framing) => actions.setCamera.setFraming(target, end, framing)}
-              onAnchor={(point) => actions.setCamera.setEffectAnchor(target, point)}
+              onFraming={(end, framing) => actions.setCamera.setFraming(targets, end, framing)}
+              onAnchor={(point) => actions.setCamera.setEffectAnchor(targets, point)}
               onShow={show}
             />
             <p className="m-0 text-2xs text-fg-faint leading-snug">
@@ -235,13 +266,13 @@ export const CameraPanel = memo(function CameraPanel({
         </Section>
       )}
 
-      {!following && fields.length > 0 && (
+      {!following && !presetMixed && fields.length > 0 && (
         <Section title="Move">
           <CustomizedFieldOverlay customized={moveTaken} label="Camera move">
             <div className={FIELD_ROWS_CLASS}>
               {fields.map((view) => (
                 <div key={view.control.id} className={FIELD_ROW_CLASS}>
-                  <ShotLayerMotionFieldControl form={form} view={view} mixed={false} onChange={setField} />
+                  <ShotLayerMotionFieldControl form={form} view={view} mixed={mixedFieldIds.has(view.control.id)} onChange={setField} />
                 </div>
               ))}
             </div>
@@ -249,7 +280,7 @@ export const CameraPanel = memo(function CameraPanel({
         </Section>
       )}
 
-      {!following && camera.presetId !== null && (
+      {!following && soundAnchor !== null && camera.presetId !== null && (
         <Section title="Sound">
           <div className="flex flex-col gap-2">
             <AnchoredSoundList anchor={soundAnchor} nudges={false} />

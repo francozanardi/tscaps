@@ -18,6 +18,8 @@ export const TAG_NAMES = [
   'stat',
   'cut',
   'spotlight',
+  'rest',
+  'loose',
 ] as const;
 
 export type TagName = (typeof TAG_NAMES)[number];

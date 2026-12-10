@@ -82,7 +82,8 @@ of it.
 - `open_video` opens a video and prepares its captions: from a captions file when the person has one (SRT, VTT, or
   JSON with each word's times, as their own transcriber writes it), else transcribed in the browser by Whisper `small`
   (slow on a long video; `model: "medium"` for a hard recording). It answers the project, or a job to wait on with
-  `wait_for_job`.
+  `wait_for_job`, which says the step it is at. A browser that does not have the model yet downloads it first, which can take minutes. When the
+  page asks whether to convert the video, only the person can answer, in the page: tell them.
 - Every operation of the editor is a tool of its own, with its description and input schema. Read first: `get_project` (the overview), `get_transcript` (the words
   and their refs, a minute at a time; `detail: "timed"` adds each word's times), `get_element` (an element's style),
   `list_catalog` (templates, animations, graphic presets, sounds, camera moves, looks, the person's media),

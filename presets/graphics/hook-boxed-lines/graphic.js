@@ -10,7 +10,7 @@ const texts = String(tscaps.params.text)
   .split(/\r?\n/)
   .map((value) => value.trim())
   .filter((value) => value !== '');
-const words = texts.map((value) => {
+const addLine = (value) => {
   const line = document.createElement('span');
   line.className = 'line';
   const inner = document.createElement('span');
@@ -18,7 +18,8 @@ const words = texts.map((value) => {
   line.append(inner);
   text.append(line);
   return inner;
-});
+};
+let words = texts.map(addLine);
 
 const MAX_SIZE_VH = texts.length > 2 ? 14 : 17;
 const MIN_SIZE_VH = 8;
@@ -26,6 +27,9 @@ const PAD_X_EM = 0.42;
 const RADIUS_EM = 0.3;
 const PAD_Y_EM = 0.1;
 const KAPPA = 0.5523;
+// The widest line fills this share of the width, not all of it: a line exactly as wide as the room breaks or not on a
+// rounding, and the picture of a frame lays the page out again, rounding its own way.
+const FIT_SHARE = 0.96;
 
 // One size for every line, set so the longest fills the width, down to a size still read on a phone; a line too long
 // for that wraps onto another row. Then smaller still while the rows are taller than the box.
@@ -38,13 +42,47 @@ const layOut = () => {
   text.style.whiteSpace = 'nowrap';
   const em = parseFloat(getComputedStyle(text).fontSize);
   const widestEm = Math.max(0, ...words.map((inner) => inner.getBoundingClientRect().width)) / em;
-  const fitting = roomWidth / (widestEm + 2 * PAD_X_EM);
+  const fitting = (roomWidth * FIT_SHARE) / (widestEm + 2 * PAD_X_EM);
   text.style.fontSize = `${Math.max(MIN_SIZE_VH * vh, Math.min(MAX_SIZE_VH * vh, fitting))}px`;
   text.style.whiteSpace = '';
   for (let step = 0; step < 12 && text.getBoundingClientRect().height > roomHeight; step += 1) {
     text.style.fontSize = `${parseFloat(getComputedStyle(text).fontSize) * 0.92}px`;
   }
+  freezeRows();
   drawPlate();
+};
+
+// Each row as the browser broke it, made a line of its own that cannot wrap. The plate is drawn from the rows measured
+// here, and the picture of each frame lays the page out again: a row that only just fits could break there and not
+// here, or the other way round, leaving the words off the plate.
+const freezeRows = () => {
+  const rows = words.flatMap(rowsOf);
+  text.replaceChildren();
+  words = rows.map(addLine);
+  text.style.whiteSpace = 'nowrap';
+};
+
+// The text of each row `inner` was laid out on, split where a word starts lower than the one before it.
+const rowsOf = (inner) => {
+  const node = inner.firstChild;
+  if (node === null || inner.getClientRects().length <= 1) return [inner.textContent];
+  const value = node.textContent;
+  const range = document.createRange();
+  const rows = [];
+  let start = 0;
+  let previousTop = null;
+  for (const match of value.matchAll(/\S+/g)) {
+    range.setStart(node, match.index);
+    range.setEnd(node, match.index + match[0].length);
+    const top = range.getBoundingClientRect().top;
+    if (previousTop !== null && top > previousTop + 1) {
+      rows.push(value.slice(start, match.index).trim());
+      start = match.index;
+    }
+    previousTop = top;
+  }
+  rows.push(value.slice(start).trim());
+  return rows;
 };
 
 // Each row of type as it was laid out, one per line a field wraps onto, in the text's own coordinates.

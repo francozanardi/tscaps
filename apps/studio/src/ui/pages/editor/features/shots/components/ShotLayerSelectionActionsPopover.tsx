@@ -1,10 +1,14 @@
-import { forwardRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, ChevronUp, Film, ImagePlus, Layers, ListChecks, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check, ChevronRight, Film, ImagePlus, Layers, ListChecks, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { ShotLayerSelectOption, ShotLayerSelectOptionId } from '@presentation/shots/services/ShotLayerSelectMenu';
 import { Popover } from '@ui/_shared/components/Popover/Popover';
 import { PopoverHeader } from '@ui/_shared/components/Popover/PopoverHeader';
 import { usePopoverNav } from '@ui/_shared/components/Popover/usePopoverNav';
 import { Tooltip } from '@ui/_shared/components/Tooltip/Tooltip';
+import { ShotsPanelSelectionActionsTrigger } from '@ui/pages/editor/features/shots/components/ShotsPanelSelectionActionsTrigger';
+import {
+  DANGER_ITEM_CLASS, ITEM_CLASS, SCREEN_CLASS, SUB_SCREEN_CLASS,
+} from '@ui/pages/editor/features/shots/shots-panel-selection-menu-classes';
 
 interface ShotLayerSelectionActionsPopoverProps {
   /** Whether any layer is picked, which the commands need. */
@@ -31,26 +35,6 @@ const SELECT_OPTION_COPY: Record<ShotLayerSelectOptionId, SelectOptionCopy> = {
   none: { label: 'Clear selection', icon: <X size={13} />, unavailableReason: 'Nothing is selected.' },
 };
 
-const TRIGGER_BUTTON_CLASS =
-  'inline-flex items-center gap-1 h-7 pl-3 pr-2 shrink-0 rounded-xs border-none cursor-pointer whitespace-nowrap '
-  + 'bg-accent text-fg-on-accent text-2xs font-medium hover:bg-accent-hover data-[state=open]:bg-accent-hover '
-  + 'transition-colors duration-quick ease-standard '
-  + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2';
-
-const SCREEN_CLASS = 'p-1 flex flex-col gap-0.5 w-[200px] box-border';
-const SUB_SCREEN_CLASS = 'p-1 pt-2 flex flex-col gap-0.5 w-[200px] box-border';
-
-const ITEM_BASE_CLASS =
-  'flex items-center gap-2 w-full text-left text-2xs px-2 py-[7px] rounded-xs border-none bg-transparent cursor-pointer whitespace-nowrap '
-  + 'transition-colors duration-quick ease-standard focus-visible:outline-none '
-  + 'disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
-const ITEM_CLASS =
-  `${ITEM_BASE_CLASS} text-fg-secondary hover:bg-surface-3 hover:text-fg-primary `
-  + 'focus-visible:bg-surface-3 focus-visible:text-fg-primary disabled:hover:text-fg-secondary';
-const DANGER_ITEM_CLASS =
-  `${ITEM_BASE_CLASS} text-danger/75 hover:bg-danger/10 hover:text-danger `
-  + 'focus-visible:bg-danger/10 focus-visible:text-danger disabled:hover:text-danger/75';
-
 /**
  * What can be done while layers are being picked, behind the bar's
  * primary *Actions* button so the bar stays a single row: edit or
@@ -65,7 +49,7 @@ export function ShotLayerSelectionActionsPopover(props: ShotLayerSelectionAction
     <Popover
       open={open}
       onOpenChange={setOpen}
-      trigger={<TriggerButton />}
+      trigger={<ShotsPanelSelectionActionsTrigger />}
       screens={{
         menu: <MenuScreen {...props} />,
         select: <SelectScreen options={props.selectOptions} onSelect={props.onSelect} />,
@@ -76,14 +60,6 @@ export function ShotLayerSelectionActionsPopover(props: ShotLayerSelectionAction
     />
   );
 }
-
-const TriggerButton = forwardRef<HTMLButtonElement>(function TriggerButton(props, ref) {
-  return (
-    <button {...props} ref={ref} type="button" className={TRIGGER_BUTTON_CLASS}>
-      Actions <ChevronUp size={13} aria-hidden />
-    </button>
-  );
-});
 
 function MenuScreen(props: ShotLayerSelectionActionsPopoverProps) {
   const { hasSelection } = props;

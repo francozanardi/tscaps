@@ -22,6 +22,8 @@ import { EffectRegistry } from '@core/effect/services/EffectRegistry';
 import { InlineEmojiPunctuationAbsorber } from '@core/effect/services/InlineEmojiPunctuationAbsorber';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
 import { ROTATION_DEFAULTS } from '@core/sheets/domain/RotationConfig';
 import { Sheet } from '@core/sheets/domain/Sheet';
@@ -33,6 +35,7 @@ import type { FeaturesConfig } from '@core/templates/domain/definition/FeaturesC
 import type { RenderingConfig } from '@core/templates/domain/definition/RenderingConfig';
 import { Template } from '@core/templates/domain/Template';
 import type { TemplateMetadata } from '@core/templates/domain/TemplateMetadata';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 
 /** What a test template differs in; everything else is plain. */
 export interface TestTemplateOptions {
@@ -43,6 +46,8 @@ export interface TestTemplateOptions {
   readonly behindActorRequired?: boolean;
   /** How its captions break into lines when laid out again; none of the line-splitting kinds when left out (laying out again then fails). */
   readonly lineSplitter?: LineSplitterConfig;
+  /** Per-template derived taggers; none when left out. */
+  readonly derivedTaggers?: ReadonlyArray<DerivedTaggerConfig>;
   /** The effects its sheets start with; none when left out. */
   readonly effects?: ReadonlyArray<EffectConfig>;
   /** Whether a scene or a line of it may be animated. Words and emojis always may. */
@@ -91,6 +96,11 @@ export class CaptionOperationsTestProject {
       options.css ?? '',
       '',
       [...(options.declaredAnimations ?? [])],
+      [],
+      null,
+      [],
+      undefined,
+      [...(options.derivedTaggers ?? [])],
     );
   }
 
@@ -115,6 +125,7 @@ export class CaptionOperationsTestProject {
     return new DocumentDeriver(
       [],
       new SegmentSplitterRegistry(new TagConditionParser()),
+      new DerivedTaggerRegistry(new TagConditionParser()),
       new LineSplitterRegistry(new TagConditionParser()),
       new EffectRegistry(),
       { build: () => ({}) } as unknown as SheetCssVarsBuilder,
@@ -127,6 +138,10 @@ export class CaptionOperationsTestProject {
   /** A refresh that leaves the captions as they are, for actions that ask for one. */
   inertRefresh(): RefreshDocumentAction {
     return { execute: () => {} } as unknown as RefreshDocumentAction;
+  }
+
+  inertApplyTimeRules(): RunApplyTimeRulesAction {
+    return { execute: () => {}, executeForSheetsChangedSince: () => {} } as unknown as RunApplyTimeRulesAction;
   }
 
   private document(sheetIds: ReadonlyArray<string>): Document {

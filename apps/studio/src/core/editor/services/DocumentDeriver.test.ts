@@ -21,6 +21,8 @@ import type { SegmentVisibilitySettings } from '@core/captions/domain/SegmentVis
 import { SegmentVisibilityOverrideRegistry } from '@core/captions/domain/SegmentVisibilityOverrideRegistry';
 import { EditorStore } from '@core/editor/store/EditorStore';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { SheetCssVarsBuilder } from '@core/sheets/services/SheetCssVarsBuilder';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
@@ -45,7 +47,12 @@ const ALIGNMENT: AlignmentConfig = {
   horizontalOffset: 0,
 };
 
-function templateWith(lineSplitter: LineSplitterConfig, effects: readonly EffectConfig[], briefSceneMs = 100): Template {
+function templateWith(
+  lineSplitter: LineSplitterConfig,
+  effects: readonly EffectConfig[],
+  briefSceneMs = 100,
+  derivedTaggers: readonly DerivedTaggerConfig[] = [],
+): Template {
   return new Template(
     { id: 'plain', category: 'lab' } as unknown as TemplateMetadata,
     TYPOGRAPHY_DEFAULTS,
@@ -63,24 +70,34 @@ function templateWith(lineSplitter: LineSplitterConfig, effects: readonly Effect
     '',
     '',
     [],
+    [],
+    null,
+    [],
+    undefined,
+    derivedTaggers,
   );
 }
 
 // A caption held up to a second after its last word, lifting a word that
 // stays on screen for 0.8s.
 const isolating = Sheet.fromTemplate('isolating', 'Isolating', null, templateWith(
-  { type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 },
+  { type: 'isolated-word' },
   [{ type: 'gap_free', enabled: true }],
+  100,
+  [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }],
 ), 'ltr');
 const other = Sheet.fromTemplate('other', 'Other', null, templateWith(
-  { type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 },
+  { type: 'isolated-word' },
   [],
+  100,
+  [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }],
 ), 'ltr');
 
 function deriver(visibility: SegmentVisibilitySettings = new EditorStoreSegmentVisibilitySettings(new EditorStore())): DocumentDeriver {
   return new DocumentDeriver(
     [],
     new SegmentSplitterRegistry(new TagConditionParser()),
+    new DerivedTaggerRegistry(new TagConditionParser()),
     new LineSplitterRegistry(new TagConditionParser()),
     new EffectRegistry(),
     { build: () => ({}) } as unknown as SheetCssVarsBuilder,
@@ -194,7 +211,12 @@ describe('DocumentDeriver', () => {
   });
 
   it('paints a brief scene under a template that never hides one', () => {
-    const singleWords = other.withTemplate(templateWith({ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }, [], 0));
+    const singleWords = other.withTemplate(templateWith(
+      { type: 'isolated-word' },
+      [],
+      0,
+      [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }],
+    ));
     const derived = deriver().derive(new Document({ sections: conversation() }), [isolating, singleWords], {
       videoWidth: 1080,
       videoHeight: 1920,
@@ -224,13 +246,18 @@ describe('DocumentDeriver', () => {
   });
 
   it('lifts the word the sheet\'s tag priority points at, searching from the start', () => {
-    const prioritizing = other.withTemplate(templateWith({
-      type: 'isolated-word',
-      minLetters: 4,
-      minSecondsOnScreen: 0.8,
-      tagPriority: ['emphasis'],
-      searchFrom: 'start',
-    }, []));
+    const prioritizing = other.withTemplate(templateWith(
+      { type: 'isolated-word' },
+      [],
+      100,
+      [{
+        type: 'isolated-word',
+        minLetters: 4,
+        minSecondsOnScreen: 0.8,
+        tagPriority: ['emphasis'],
+        searchFrom: 'start',
+      }],
+    ));
     const emphasized = new Word({ text: 'story', time: new TimeFragment(0.4, 0.8), semanticTags: new Set([Tag.of('emphasis')]) });
     const words = [
       new Word({ text: 'and', time: new TimeFragment(0, 0.2) }),
@@ -310,6 +337,7 @@ describe('a sheet whose template designs a mode beyond its body', () => {
         legend: null,
         matchers: [{ type: 'tag-condition', condition: 'peak' } as ModeMatcherConfig],
         segmentSplitterConfigs: [{ type: 'limit_by_words', maxWords: 4 } as SegmentSplitterConfig],
+        derivedTaggerConfigs: [],
         lineSplitter: { type: 'balanced', maxLines: 4, minLines: 4, maxCharsPerLine: 1 } as LineSplitterConfig,
       }],
     },

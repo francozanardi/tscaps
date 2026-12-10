@@ -39,7 +39,9 @@ function recorder(): { recorder: TelemetryShotGraphicFailureRecorder; events: Ar
 function providerOver(players: GraphicPlayerFactory, failures: Array<[GraphicFailureStage, unknown]>): GraphicFootagePictureProvider {
   return new GraphicFootagePictureProvider(
     players,
+    { open: async () => ({ assets: {}, messages: [], close: () => undefined }) },
     starter.graphic.document,
+    {},
     STAGE,
     () => undefined,
     () => undefined,

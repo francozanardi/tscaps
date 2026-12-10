@@ -21,6 +21,7 @@ import type { OperationProblem, OperationResult } from '@core/editor-operations/
 import type { AnimationPresetReadout } from '@core/editor-operations/services/AnimationPresetReadout';
 import type { GraphicReadout } from '@core/editor-operations/services/GraphicReadout';
 import { OperationInput } from '@core/editor-operations/services/OperationInput';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import type { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 import { RECOMMENDED_TEMPLATES } from '@core/editor-operations/services/RecommendedTemplates';
 
@@ -28,6 +29,7 @@ import { RECOMMENDED_TEMPLATES } from '@core/editor-operations/services/Recommen
 const CATALOGS = [
   'templates',
   'all_templates',
+  'fonts',
   'caption_animations',
   'layer_motions',
   'camera_moves',
@@ -60,7 +62,7 @@ export class ListCatalogOperation implements EditorOperation {
   readonly effect = 'read';
   readonly description = [
     'List one catalog of what the editor offers, to pick valid ids before an edit.',
-    'templates: the recommended caption templates in full (when each suits, family, description, presets, font), the others by id, and the ones the person saved; all_templates: every template in full, for a look the recommended ones do not have; caption_animations: animation presets for caption segments, lines, words and emojis, and which scopes take them; layer_motions: how a layer enters and leaves; camera_moves: camera moves for a shot\'s video or a layer; transitions: shot transition kinds and their durations;',
+    'templates: the recommended caption templates in full (when each suits, family, description, presets, font), the others by id, and the ones the person saved; all_templates: every template in full, for a look the recommended ones do not have; fonts: bundled font families (with the scripts each draws) and the person\'s uploaded custom fonts; caption_animations: animation presets for caption segments, lines, words and emojis, and which scopes take them; layer_motions: how a layer enters and leaves; camera_moves: camera moves for a shot\'s video or a layer; transitions: shot transition kinds and their durations;',
     `graphic_presets: graphics to start a graphic layer from, one row each (family, what it is for, hidesCaptions when it keeps the captions off its shot, and its fields as {id: kind}, the ids add_graphic params takes); with \`ids\`, those presets in full instead: each field's label and default, the box and the aspect ratio; sounds: bundled sound effects, each with its category, length and what it sounds like and suits, only those of one \`category\` when given (${BUILTIN_SOUND_CATEGORIES.join(', ')}); with \`ids\`, those sounds in full, with the volume that sits each under a voice (underVoice), which add_sounds already applies by default; media: the files of this project's media bin (video, picture, gif, audio) with their ids; looks: colour grade looks; word_tags: the tags a word can be given.`,
     'A param is described by its range, unit and default. Durations are in seconds.',
   ].join(' ');
@@ -83,6 +85,7 @@ export class ListCatalogOperation implements EditorOperation {
     private readonly builtinSounds: BuiltinSoundCatalog,
     private readonly media: MediaAssetStore,
     private readonly looks: ColorGradeLooks,
+    private readonly fonts: OperationFontResolver,
     private readonly format: ReadoutFormatter,
   ) {}
 
@@ -141,6 +144,8 @@ export class ListCatalogOperation implements EditorOperation {
         return this.templates(false);
       case 'all_templates':
         return this.templates(true);
+      case 'fonts':
+        return { uploaded: this.fonts.uploadedFamilies(), bundled: this.fonts.bundledCatalog() };
       case 'caption_animations':
         return this.animationPresets.captionAnimations();
       case 'layer_motions':

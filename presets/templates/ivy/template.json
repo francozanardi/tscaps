@@ -112,15 +112,23 @@
       "minChars": 4
     }
   ],
+  "derivedTaggers": [
+    {
+      "type": "isolated-word",
+      "except": "rest",
+      "allowFirstWord": true,
+      "minLetters": 4,
+      "minSecondsOnScreen": 0.8,
+      "minSegmentWords": 2,
+      "minLineChars": 3,
+      "pickBy": "spoken-duration"
+    }
+  ],
+  "onApply": [
+    { "type": "cooldown", "tagCondition": "isolated-word", "minPlainBetween": 2 }
+  ],
   "lineSplitter": {
-    "type": "isolated-word",
-    "allowFirstWord": true,
-    "minLetters": 4,
-    "minSecondsOnScreen": 0.6,
-    "minSegmentWords": 2,
-    "minLineChars": 2,
-    "minPlainSegmentsBetween": 2,
-    "pickBy": "spoken-duration"
+    "type": "isolated-word"
   },
   "rendering": {
     "splitWordsIntoLetters": true

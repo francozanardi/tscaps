@@ -16,6 +16,7 @@ import { useIsInspectedElementOffScreen } from '@ui/pages/editor/features/elemen
 import { useInspectedElementPlay } from '@ui/pages/editor/features/element/useInspectedElementPlay';
 import { useInspectedElement } from '@ui/pages/editor/features/element/useInspectedElement';
 import { ShotCameraPanel } from '@ui/pages/editor/features/shots/camera/ShotCameraPanel';
+import { ShotGroupCameraPanel } from '@ui/pages/editor/features/shots/camera/ShotGroupCameraPanel';
 import { ShotLayerCameraPanel } from '@ui/pages/editor/features/shots/camera/ShotLayerCameraPanel';
 import { ShotSoundPanel } from '@ui/pages/editor/features/shots/components/ShotSoundPanel';
 import { ShotLayerFileActions } from '@ui/pages/editor/features/shots/components/ShotLayerFileActions';
@@ -68,7 +69,8 @@ const BACK_BUTTON_CLASS =
  * which stretch of the file it plays, how it comes in and leaves and
  * what its camera does with its picture inside its box; for several shot layers picked together, what they share, set on all
  * of them at once; for a shot, what its camera does with its video and
- * every sound that belongs to it.
+ * every sound that belongs to it; for several shots picked together, the
+ * camera, set on all of them at once.
  *
  * It stands in front of the whole workspace pane rather than beside its
  * modes. The elements it edits are not a part of the project the way
@@ -91,6 +93,7 @@ export function ElementInspector({ document, shots, selectionController }: Eleme
   const offScreen = useIsInspectedElementOffScreen(element, selectionController);
   const play = useInspectedElementPlay(element);
   const caption = element !== null && element.kind !== 'shot-layer' && element.kind !== 'shot-layers' && element.kind !== 'shot'
+    && element.kind !== 'shots'
     ? element
     : null;
   const { elementStyles, sheets, activeCaptionTrackId } = useEditorState();
@@ -140,6 +143,8 @@ export function ElementInspector({ document, shots, selectionController }: Eleme
                 ? <ShotLayerStackedThumbnails media={element.layers.map((entry) => entry.media)} />
                 : element.kind === 'shot'
                   ? <ShotThumbnail startSec={element.startSec} />
+                  : element.kind === 'shots'
+                    ? <ShotThumbnail startSec={element.shots[0]!.startSec} />
                   : <CaptionElementThumbnail element={element} />}
             actions={element.kind === 'shot-layer'
               ? <ShotLayerFileActions element={element} />
@@ -179,6 +184,16 @@ export function ElementInspector({ document, shots, selectionController }: Eleme
                 content: <ShotLayerSoundPanel layerIds={groupMotionTargets.map((target) => target.layer.id)} />,
               }]),
             ]}
+          />
+        ) : element?.kind === 'shots' ? (
+          <ElementInspectorTabs
+            elementKind="shots"
+            tabs={[{
+              value: 'camera',
+              label: 'Camera',
+              icon: <Video size={TAB_ICON_SIZE} />,
+              content: <ShotGroupCameraPanel shots={element.shots} />,
+            }]}
           />
         ) : element?.kind === 'shot' ? (
           <ElementInspectorTabs

@@ -13,6 +13,7 @@ export class MediaAssetLimits {
     image: 20 * MB,
     gif: 50 * MB,
     audio: 50 * MB,
+    data: 20 * MB,
   };
 
   /**

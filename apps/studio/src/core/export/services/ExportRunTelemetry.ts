@@ -10,7 +10,11 @@ import type { TelemetryEventProperties } from '@shared/telemetry';
 import type { VisibilitySpan } from '@core/_shared/domain/VisibilityTracker';
 import type { VideoBlobSource } from '@core/videos/domain/VideoBlobLookup';
 import type { ExportCancelReason } from '@core/export/domain/ExportRun';
+import type { ExportSourceRewrite } from '@core/export/domain/ExportSourceRewrite';
 import type { VideoCompositionTelemetryDescriber } from '@core/export/services/VideoCompositionTelemetryDescriber';
+import type { FailureReasonRule } from '@core/errors/domain/FailureReasonRule';
+import type { StorageBreakdown } from '@core/export/domain/StorageBreakdown';
+import type { StorageBreakdownReader } from '@core/export/domain/StorageBreakdownReader';
 // Type-only, so the two files do not depend on each other at runtime.
 import type { ExportResolution, ExportVideoOptions } from '@core/export/actions/ExportVideoAction';
 
@@ -49,6 +53,12 @@ export interface ExportRunOutcome {
   readonly decoderSelection: VideoFrameDecoderSelection | null;
   readonly encoderSelection: VideoEncoderSelection | null;
   readonly videoSource: VideoBlobSource | null;
+  /** Whether the page was hidden during the run and at its end; null where there is no window to hide. */
+  readonly visibility: VisibilitySpan | null;
+  /** The size of the file handed to a download; null when the file went somewhere else. */
+  readonly outputBytes: number | null;
+  /** How the source was rewritten after an earlier render of it was refused; null when it rendered as it came. */
+  readonly sourceRewrite: ExportSourceRewrite | null;
 }
 
 /** What an export that was abandoned before it produced a file has to say. */
@@ -74,6 +84,19 @@ export interface ExportRunFailure {
   readonly decoderSelection: VideoFrameDecoderSelection | null;
   readonly encoderSelection: VideoEncoderSelection | null;
   readonly videoSource: VideoBlobSource | null;
+  /** How the source was rewritten after an earlier render of it was refused; null when it rendered as it came. */
+  readonly sourceRewrite: ExportSourceRewrite | null;
+}
+
+/**
+ * A render whose browser refused to decode the source, when whoever
+ * runs it rewrites the source and renders again: a step of the run, not
+ * its end.
+ */
+export interface ExportRunSourceRefusal {
+  readonly error: unknown;
+  readonly options: ExportVideoOptions;
+  readonly elapsedMs: number;
 }
 
 /**
@@ -91,12 +114,17 @@ export interface ExportRunFailure {
  */
 export class ExportRunTelemetry {
 
+  /** How long a failure for lack of space waits on the storage measurement before it is reported without it. */
+  private static readonly STORAGE_MEASUREMENT_TIMEOUT_MS = 3000;
+
   constructor(
     private readonly telemetry: Telemetry,
     private readonly editorStore: EditorStore,
     private readonly customizationDiff: SheetCustomizationDiff,
     private readonly errorTelemetryDescriber: AppErrorTelemetryDescriber,
     private readonly compositionDescriber: VideoCompositionTelemetryDescriber,
+    private readonly storageFull: FailureReasonRule,
+    private readonly storageBreakdown: StorageBreakdownReader,
   ) {}
 
   /**
@@ -132,6 +160,9 @@ export class ExportRunTelemetry {
       ...this.decoderProperties(outcome.decoderSelection),
       ...this.encoderProperties(outcome.encoderSelection),
       video_source: outcome.videoSource,
+      output_size_mb: outcome.outputBytes === null ? null : this.megabytes(outcome.outputBytes),
+      source_rewritten: outcome.sourceRewrite,
+      ...this.visibilityProperties(outcome.visibility),
       sheet_count: outcome.sheets.length,
       total_customized_count: this.totalCustomizedCount(outcome.sheets),
       has_cuts: !cuts.isEmpty(),
@@ -155,25 +186,55 @@ export class ExportRunTelemetry {
    * `error_name` groups the same way whoever ran the export; a caller
    * that also has to store or show the failure should use what comes
    * back rather than wrap it a second time.
+   *
+   * A failure for lack of space also says how much room the site had
+   * and what of it the app's own files take. Measuring walks storage,
+   * so that event goes out once the measurement is in, at most a few
+   * seconds later, while the failure itself comes back at once.
    */
   failed(failure: ExportRunFailure): AppError {
     const error = failure.error instanceof AppError
       ? failure.error
       : new ExportFailedError({ cause: failure.error });
-    this.telemetry.capture('export_failed', {
+    const properties: TelemetryEventProperties = {
       ...this.optionProperties(failure.options),
       elapsed_ms: failure.elapsedMs,
       progress_percent: failure.progressPercent,
-      was_hidden: failure.visibility?.wasHidden ?? null,
-      visibility_state: failure.visibility?.currentState ?? null,
+      ...this.visibilityProperties(failure.visibility),
       ...this.sourceProperties(),
       ...this.decoderProperties(failure.decoderSelection),
       ...this.encoderProperties(failure.encoderSelection),
       video_source: failure.videoSource,
+      source_rewritten: failure.sourceRewrite,
       ...this.compositionProperties(),
       ...this.errorTelemetryDescriber.describe(error),
-    });
+    };
+    if (this.storageFull.matches(error)) {
+      void this.captureFailureWithStorage(properties);
+    } else {
+      this.telemetry.capture('export_failed', properties);
+    }
     return error;
+  }
+
+  /**
+   * The render's browser refused to decode the source, which is then
+   * rewritten and rendered again. Reported apart from `export_failed`
+   * because the run goes on: the render that follows closes the funnel
+   * the first one opened, with `export_completed` or `export_failed`.
+   * The error is described as a failure's would be, so the refusal's
+   * cause (the codec it named) groups the same way.
+   */
+  sourceRefused(refusal: ExportRunSourceRefusal): void {
+    const error = refusal.error instanceof AppError
+      ? refusal.error
+      : new ExportFailedError({ cause: refusal.error });
+    this.telemetry.capture('export_source_refused', {
+      ...this.optionProperties(refusal.options),
+      elapsed_ms: refusal.elapsedMs,
+      ...this.sourceProperties(),
+      ...this.errorTelemetryDescriber.describe(error),
+    });
   }
 
   /**
@@ -208,6 +269,50 @@ export class ExportRunTelemetry {
       video_source: videoSource,
       ...this.sourceProperties(),
     });
+  }
+
+  private async captureFailureWithStorage(properties: TelemetryEventProperties): Promise<void> {
+    const breakdown = await this.readStorageBreakdown();
+    this.telemetry.capture('export_failed', { ...properties, ...this.storageProperties(breakdown) });
+  }
+
+  /** The measurement, or null when it failed or did not answer in time. */
+  private readStorageBreakdown(): Promise<StorageBreakdown | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ExportRunTelemetry.STORAGE_MEASUREMENT_TIMEOUT_MS);
+      this.storageBreakdown.read().then(
+        (breakdown) => { clearTimeout(timer); resolve(breakdown); },
+        () => { clearTimeout(timer); resolve(null); },
+      );
+    });
+  }
+
+  /**
+   * `storage_measured` is false when the measurement did not come back
+   * in time; every size is then absent rather than zero. The private
+   * file system's sizes go out one property per kind of file the app
+   * keeps there (`opfs_<kind>_mb`), `other` included.
+   */
+  private storageProperties(breakdown: StorageBreakdown | null): TelemetryEventProperties {
+    if (breakdown === null) return { storage_measured: false };
+    const privateFiles: TelemetryEventProperties = {};
+    for (const [kind, bytes] of Object.entries(breakdown.privateFiles ?? {})) {
+      privateFiles[`opfs_${kind}_mb`] = this.megabytes(bytes);
+    }
+    return {
+      storage_measured: true,
+      storage_quota_mb: this.megabytesOrNull(breakdown.quotaBytes),
+      storage_usage_mb: this.megabytesOrNull(breakdown.usageBytes),
+      storage_indexeddb_mb: this.megabytesOrNull(breakdown.usageByApi?.indexedDbBytes ?? null),
+      storage_caches_mb: this.megabytesOrNull(breakdown.usageByApi?.cachesBytes ?? null),
+      storage_opfs_mb: this.megabytesOrNull(breakdown.usageByApi?.fileSystemBytes ?? null),
+      ...privateFiles,
+      opfs_unreadable_files: breakdown.unreadablePrivateFileCount,
+    };
+  }
+
+  private megabytesOrNull(bytes: number | null): number | null {
+    return bytes === null ? null : this.megabytes(bytes);
   }
 
   private optionProperties(options: ExportVideoOptions): TelemetryEventProperties {
@@ -264,6 +369,18 @@ export class ExportRunTelemetry {
   private describeEncoderFallback(selection: VideoEncoderSelection): 'none' | 'software' | 'unavailable' {
     if (selection.defaultEncoderFailure === null) return 'none';
     return selection.softwareEncoderFailure === null ? 'software' : 'unavailable';
+  }
+
+  /**
+   * Whether the page was hidden at some point of the run, and whether it
+   * was when the run ended: a download that starts on a hidden page is
+   * the one most easily missed.
+   */
+  private visibilityProperties(visibility: VisibilitySpan | null): TelemetryEventProperties {
+    return {
+      was_hidden: visibility?.wasHidden ?? null,
+      visibility_state: visibility?.currentState ?? null,
+    };
   }
 
   private sourceProperties(): TelemetryEventProperties {
