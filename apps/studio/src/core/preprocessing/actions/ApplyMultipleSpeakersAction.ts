@@ -80,7 +80,7 @@ export class ApplyMultipleSpeakersAction {
 
     const speakerToSheetId = this._mapSpeakersToSheets(speakerIds, speakerSheets);
     const reassigned = this._reassignSegmentsBySpeaker(derived, speakerToSheetId);
-    const retagged = this.deriver.retag(reassigned);
+    const retagged = this.deriver.retag(reassigned, allSheets, ctx);
 
     store.patch({ sheets: allSheets, document: retagged });
   }

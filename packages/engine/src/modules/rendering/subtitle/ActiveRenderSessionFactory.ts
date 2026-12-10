@@ -16,6 +16,7 @@ import { VideoFrameVarsBuilder } from '@modules/rendering/subtitle/VideoFrameVar
 import { SegmentAnchorVarsBuilder } from '@modules/rendering/subtitle/SegmentAnchorVarsBuilder';
 import { ElementMeasurer } from '@modules/rendering/subtitle/ElementMeasurer';
 import { LayoutWidthReader } from '@modules/rendering/subtitle/LayoutWidthReader';
+import { LayoutOffsetReader } from '@modules/rendering/subtitle/LayoutOffsetReader';
 import { GlyphInkReader } from '@modules/rendering/subtitle/GlyphInkReader';
 import { SvgFilterMaterializer } from '@modules/rendering/subtitle/SvgFilterMaterializer';
 import { SvgFilterStateFingerprint } from '@modules/rendering/subtitle/SvgFilterStateFingerprint';
@@ -61,7 +62,7 @@ export class ActiveRenderSessionFactory {
     const subtreeDecomposer = new SegmentSubtreeDecomposer();
     const paintRegionResolver = new SegmentPaintRegionResolver();
     const paintRegionCache = new SegmentPaintRegionCache();
-    const elementMeasurer = new ElementMeasurer(subtreeBuilder, new LayoutWidthReader(), new GlyphInkReader(), width, height);
+    const elementMeasurer = new ElementMeasurer(subtreeBuilder, new LayoutWidthReader(), new LayoutOffsetReader(), new GlyphInkReader(), width, height);
     const filterDefsRenderer = new SvgFilterDefsRenderer(new SvgFilterScoper(), new SvgFilterLengthResolver());
     const filterMaterializer = new SvgFilterMaterializer(filterDefsRenderer, height);
     const videoFrameVarsBuilder = new VideoFrameVarsBuilder(

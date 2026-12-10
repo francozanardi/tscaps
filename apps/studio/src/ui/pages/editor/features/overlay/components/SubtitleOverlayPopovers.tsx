@@ -118,8 +118,9 @@ export function SubtitleOverlayPopovers({
         onCommitTime={(start, end) => captionsModule.actions.words.editTime.execute(word.id, start, end)}
         onCommitTags={(names) => captionsModule.actions.words.editTags.execute(word.id, names)}
         onAddLineBreakAfter={() => captionsModule.actions.segments.applyStructureEdit.execute(documentEditor.splitLineAfterWord(doc, segIdx, lineIdx, wordIdx))}
-        onJoinWithNextLine={isLastWordInLine && !isLastLine
-          ? () => captionsModule.actions.segments.applyStructureEdit.execute(documentEditor.mergeLineWithNext(doc, segIdx, lineIdx))
+        // A one-word line joined with the next is the same edit as moving its word down: offer only the move.
+        onJoinWithNextLine={isLastWordInLine && !isLastLine && line.words.length > 1
+          ?() => captionsModule.actions.segments.applyStructureEdit.execute(documentEditor.mergeLineWithNext(doc, segIdx, lineIdx))
           : undefined}
         onAddWordAfter={() => {
           const newId = captionsModule.actions.words.insert.execute(segIdx, lineIdx, wordIdx);

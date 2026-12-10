@@ -62,6 +62,7 @@ export enum CssVariable {
   WORD_INDEX = '--word-index',
   WORD_CHAR_COUNT = '--word-char-count',
   WORD_WIDTH_EM = '--word-width-em',
+  WORD_OFFSET_EM = '--word-offset-em',
   WORD_COUNT = '--word-count',
   LAST_WORD_CHAR_COUNT = '--last-word-char-count',
 

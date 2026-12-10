@@ -16,7 +16,7 @@ import { DefaultEncodedFileOutputStrategyFactory } from '@core/_shared/infrastru
 import { OpfsEncodedFileStagingSweeper, type StagingDirectory } from '@core/_shared/opfs/OpfsEncodedFileStagingSweeper';
 import type { WorkerErrorMonitor } from '@core/_shared/workers/WorkerErrorMonitor';
 import type { EditorStore } from '@core/editor/store/EditorStore';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
 import type { TranscribeAction } from '@core/transcription/actions/TranscribeAction';
 import type { ReadSubtitleFileAction } from '@core/transcription/actions/ReadSubtitleFileAction';
@@ -44,7 +44,8 @@ import { VideoConversionOfferCoordinator } from '@core/preprocessing/services/Vi
 import { VideoConversionTelemetryReporter } from '@core/preprocessing/services/VideoConversionTelemetryReporter';
 import { VideoConversionAvailability } from '@core/videos/services/VideoConversionAvailability';
 import { VideoConversionMemoryRisk } from '@core/videos/services/VideoConversionMemoryRisk';
-import { SoftwareHevcVideoConverter } from '@core/videos/infrastructure/mediabunny/SoftwareHevcVideoConverter';
+import { ReencodingVideoConverter } from '@core/videos/infrastructure/mediabunny/ReencodingVideoConverter';
+import { Mp4SourceEditListReader } from '@core/videos/infrastructure/Mp4SourceEditListReader';
 import { ConvertedOriginalCodecPolicy } from '@core/videos/infrastructure/mediabunny/ConvertedOriginalCodecPolicy';
 import { HevcJsSoftwareHevcDecoder } from '@core/videos/infrastructure/hevcjs/HevcJsSoftwareHevcDecoder';
 import type { ProxyTiming } from '@core/preprocessing/domain/ProxyTiming';
@@ -74,7 +75,7 @@ export interface PreprocessingDependencies {
   readonly readSubtitleFile: ReadSubtitleFileAction;
   readonly audioLengthPolicy: TranscriptionAudioLengthPolicy;
   readonly runTaggers: RunTaggersAction;
-  readonly refresh: RefreshDocumentAction;
+  readonly runApplyTimeRules: RunApplyTimeRulesAction;
   readonly deriver: DocumentDeriver;
   readonly preview: PreviewModule;
   readonly videos: VideosModule;
@@ -95,7 +96,7 @@ export interface PreprocessingDependencies {
 export type PreprocessingModule = ReturnType<typeof bootPreprocessing>;
 
 // What every staged converted video's file name starts with: what the sweep of earlier page loads' leftovers looks for.
-const CONVERTED_ORIGINAL_FILE_PREFIX = 'converted-original-';
+export const CONVERTED_ORIGINAL_FILE_PREFIX = 'converted-original-';
 
 /**
  * Boots the editor's preprocessing pipeline entry point — the single
@@ -103,8 +104,9 @@ const CONVERTED_ORIGINAL_FILE_PREFIX = 'converted-original-';
  * that tells the UI when to open that dialog, the offer a run makes
  * when the browser cannot decode its video, and the store of the runs
  * this tab has in flight. Wires the action
- * against the transcribe action, the tagger runner, the refresh
- * action, and the project persistence actions so each step lands on
+ * against the transcribe action, the tagger runner, the action that
+ * lays the captions out and runs the templates' apply-time rules, and
+ * the project persistence actions so each step lands on
  * a coherent editor-store state. Starts the flow store before
  * returning so its subscriptions are live.
  */
@@ -172,13 +174,14 @@ export function bootPreprocessing(deps: PreprocessingDependencies) {
   const runsStore = new PreprocessingRunsStore();
   const conversionOfferStore = new VideoConversionOfferStore();
   const conversionOfferCoordinator = new VideoConversionOfferCoordinator(conversionOfferStore);
+  const editListReader = new Mp4SourceEditListReader();
   const admission = new SourceVideoAdmission(
     deps.videos.services.compatibilityChecker,
     new VideoConversionAvailability(),
     // Firefox keeps every decoded frame until a conversion ends, so a
     // long video can take several GB there; the offer says so.
     new VideoConversionMemoryRisk(deps.userAgentInspector.getBrowser() === 'firefox'),
-    new SoftwareHevcVideoConverter(
+    new ReencodingVideoConverter(
       new HevcJsSoftwareHevcDecoder(),
       deps.transcodeCoordinator,
       new ConvertedOriginalCodecPolicy(new DefaultCodecPolicy()),
@@ -191,9 +194,11 @@ export function bootPreprocessing(deps: PreprocessingDependencies) {
           CONVERTED_ORIGINAL_FILE_PREFIX,
         ),
       ),
+      editListReader,
     ),
     conversionOfferCoordinator,
     new VideoConversionTelemetryReporter(deps.telemetry.telemetry, deps.errorTelemetryDescriber, surfaceLabel),
+    editListReader,
   );
   const telemetryReporter = new PreprocessingTelemetryReporter(
     deps.store,
@@ -221,7 +226,7 @@ export function bootPreprocessing(deps: PreprocessingDependencies) {
         applyMultipleSpeakers,
         applyTextDirection,
         new AssignCaptionModesAction(new CaptionModeAssigner(new ModeMatcherRegistry(new TagConditionParser()))),
-        deps.refresh,
+        deps.runApplyTimeRules,
         previewProxyStage,
         persistence,
         admission,

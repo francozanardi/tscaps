@@ -8,6 +8,7 @@ import { InlineEmojiPunctuationAbsorber } from '@core/effect/services/InlineEmoj
 import { SegmentVisibilityResolver } from '@core/editor/services/SegmentVisibilityResolver';
 import { EditorStoreSegmentVisibilitySettings } from '@core/editor/services/EditorStoreSegmentVisibilitySettings';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { SheetCssVarsBuilder } from '@core/sheets/services/SheetCssVarsBuilder';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
@@ -64,6 +65,7 @@ function deriver(): DocumentDeriver {
   return new DocumentDeriver(
     [],
     new SegmentSplitterRegistry(new TagConditionParser()),
+    new DerivedTaggerRegistry(new TagConditionParser()),
     new LineSplitterRegistry(new TagConditionParser()),
     new EffectRegistry(),
     {} as SheetCssVarsBuilder,

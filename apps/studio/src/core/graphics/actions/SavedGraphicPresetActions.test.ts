@@ -15,7 +15,7 @@ function presetOf(id: string): GraphicPreset {
     name: id,
     description: '',
     category: null,
-    graphic: { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio: 1, moments: [], presetId: id, hidesCaptions: false },
+    graphic: { document: { html: id, css: '', js: '' }, fields: [], params: {}, aspectRatio: 1, moments: [], presetId: id, hidesCaptions: false, assets: {} },
     box: { kind: 'full' },
     motion: { entrance: null, exit: null },
     sounds: [],

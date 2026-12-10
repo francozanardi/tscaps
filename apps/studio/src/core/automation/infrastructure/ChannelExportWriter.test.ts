@@ -22,7 +22,7 @@ describe('ChannelExportWriter', () => {
     // A muxer writes the body in order, then goes back to fill in the header.
     await writeAll(writer, [chunk(0, [0, 0, 0, 0]), chunk(4, [5, 6]), chunk(6, [7, 8, 9]), chunk(0, [1, 2, 3, 4])]);
 
-    expect(await writer.finalize()).toBeNull();
+    expect(await writer.finalize()).toEqual({ kind: 'saved' });
     expect([...channel.file('out')]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(writer.outcome()).toEqual({ kind: 'written', bytes: 9 });
   });

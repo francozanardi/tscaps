@@ -16,16 +16,15 @@ import type { Segment } from '@modules/document/Segment';
  * "hello".` becomes `said "hello"`. Apostrophes in contractions
  * (`I'm`, `rockin'`) are left intact since they aren't trailing
  * punctuation.
+ *
+ * `marks` are the marks stripped, each a literal string matched at the
+ * end of the word, any number of them in a row (`?!` goes whole when
+ * both are listed). It defaults to `DEFAULT_MARKS`, which keeps `?` and
+ * `!`. An empty list strips nothing.
  */
 export class RemovePunctuationEffect implements Effect {
-  private static readonly PUNCTUATION: readonly string[] = [
-    '...',
-    '.',
-    ',',
-    ';',
-    ':',
-    '…',
-  ];
+  /** The marks stripped when none are given: those that close a clause, without `?` and `!`. */
+  static readonly DEFAULT_MARKS: readonly string[] = ['...', '.', ',', ';', ':', '…'];
 
   private static readonly TRAILING_QUOTES: readonly string[] = [
     '"',
@@ -36,26 +35,14 @@ export class RemovePunctuationEffect implements Effect {
     '’',
   ];
 
-  private static readonly PUNCTUATION_BEFORE_TRAILING_QUOTES = RemovePunctuationEffect.buildRegex();
-
-  private static buildRegex(): RegExp {
-    const puncts = [...RemovePunctuationEffect.PUNCTUATION]
-      .sort((a, b) => b.length - a.length)
-      .map((p) => RemovePunctuationEffect.escapeForRegex(p))
-      .join('|');
-    const quotes = RemovePunctuationEffect.TRAILING_QUOTES
-      .map((q) => RemovePunctuationEffect.escapeForRegex(q))
-      .join('|');
-    return new RegExp(`(?:${puncts})+(?=(?:${quotes})*$)`, 'u');
-  }
-
-  private static escapeForRegex(literal: string): string {
-    return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
+  private readonly marksBeforeTrailingQuotes: RegExp | null;
 
   constructor(
     private readonly segmentFilter: (segment: Segment) => boolean = () => true,
-  ) {}
+    marks: readonly string[] = RemovePunctuationEffect.DEFAULT_MARKS,
+  ) {
+    this.marksBeforeTrailingQuotes = this.buildRegex(marks);
+  }
 
   apply(document: Document): Document {
     const newSections = document.sections.map((section) => {
@@ -63,7 +50,7 @@ export class RemovePunctuationEffect implements Effect {
         if (!this.segmentFilter(segment)) return segment;
         const newLines = segment.lines.map((line) => {
           const newWords = line.words.map((word) => {
-            const stripped = word.text.replace(RemovePunctuationEffect.PUNCTUATION_BEFORE_TRAILING_QUOTES, '');
+            const stripped = this.strip(word.text);
             if (stripped === word.displayText) return word;
             return word.with({ displayText: stripped });
           });
@@ -74,5 +61,28 @@ export class RemovePunctuationEffect implements Effect {
       return section.with({ segments: newSegments });
     });
     return document.with({ sections: newSections });
+  }
+
+  private strip(text: string): string {
+    if (this.marksBeforeTrailingQuotes === null) return text;
+    return text.replace(this.marksBeforeTrailingQuotes, '');
+  }
+
+  /** Longest marks first, so `...` is taken whole before `.`; `null` when there is nothing to strip. */
+  private buildRegex(marks: readonly string[]): RegExp | null {
+    const nonEmpty = marks.filter((mark) => mark !== '');
+    if (nonEmpty.length === 0) return null;
+    const alternatives = [...nonEmpty]
+      .sort((a, b) => b.length - a.length)
+      .map((mark) => this.escapeForRegex(mark))
+      .join('|');
+    const quotes = RemovePunctuationEffect.TRAILING_QUOTES
+      .map((quote) => this.escapeForRegex(quote))
+      .join('|');
+    return new RegExp(`(?:${alternatives})+(?=(?:${quotes})*$)`, 'u');
+  }
+
+  private escapeForRegex(literal: string): string {
+    return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 }

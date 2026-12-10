@@ -5,6 +5,8 @@ import type { ExportVideoAction } from '@core/export/actions/ExportVideoAction';
 import type { ProjectFramePictures } from '@core/export/domain/ProjectFramePictures';
 import type { RedirectableExportWriterFactory } from '@core/export/services/RedirectableExportWriterFactory';
 import type { PreprocessVideoAction } from '@core/preprocessing/actions/PreprocessVideoAction';
+import type { PreprocessingProgressStore } from '@core/preprocessing/store/PreprocessingProgressStore';
+import type { VideoConversionOfferStore } from '@core/preprocessing/store/VideoConversionOfferStore';
 import type { SaveProjectAction } from '@core/projects/actions/SaveProjectAction';
 import type { ProjectFileEncoder } from '@core/projects/services/ProjectFileEncoder';
 import type { LoadVideoAction } from '@core/videos/actions/LoadVideoAction';
@@ -30,6 +32,7 @@ import { OffscreenCanvasBitmapPngEncoder } from '@core/automation/infrastructure
 import { AutomationDispatcher } from '@core/automation/services/AutomationDispatcher';
 import { AutomationParamsReader } from '@core/automation/services/AutomationParamsReader';
 import { EditorStatusReader } from '@core/automation/services/EditorStatusReader';
+import { VideoPreparationStepWording } from '@core/automation/services/VideoPreparationStepWording';
 import { ExportVideoMethod } from '@core/automation/services/methods/ExportVideoMethod';
 import { GetStatusMethod } from '@core/automation/services/methods/GetStatusMethod';
 import { ListCheckpointsMethod } from '@core/automation/services/methods/ListCheckpointsMethod';
@@ -56,6 +59,10 @@ export interface AutomationDependencies {
   readonly exportWriters: RedirectableExportWriterFactory;
   readonly loadVideo: LoadVideoAction;
   readonly preprocessVideo: PreprocessVideoAction;
+  /** How far preparing a video has come, told to the program step by step. */
+  readonly preprocessingProgress: PreprocessingProgressStore;
+  /** A conversion question waiting on the person, told to the program while it waits. */
+  readonly conversionOffers: VideoConversionOfferStore;
   readonly saveProject: SaveProjectAction;
   readonly projectFiles: ProjectFileEncoder;
   /** What the reframe workflow needs; its questions go to the program. */
@@ -96,7 +103,7 @@ export function bootAutomation(deps: AutomationDependencies) {
   const sheets = new CanvasPictureSheetComposer();
   const dispatcher = new AutomationDispatcher(channel, [
     new GetStatusMethod(status),
-    new OpenVideoMethod(deps.store, files, deps.loadVideo, deps.preprocessVideo, status, params),
+    new OpenVideoMethod(deps.store, files, deps.loadVideo, deps.preprocessVideo, status, params, deps.preprocessingProgress, deps.conversionOffers, new VideoPreparationStepWording()),
     new ListOperationsMethod(deps.catalog, new OutsideOperationWording()),
     new RunOperationMethod(deps.runner, params),
     new TitleCheckpointMethod(deps.store, params),

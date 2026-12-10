@@ -150,6 +150,8 @@ export class ImportMediaAssetAction {
       case 'image':
       case 'gif':
         return this.readPicture(file, detected, mimeType);
+      case 'data':
+        return Promise.resolve({ type: 'data', mimeType, widthPx: null, heightPx: null, durationSec: null });
     }
   }
 

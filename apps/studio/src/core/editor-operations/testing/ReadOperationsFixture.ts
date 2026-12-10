@@ -46,6 +46,8 @@ import type { ControlField } from '@core/templates/domain/definition/ControlFiel
 import type { FeaturesConfig } from '@core/templates/domain/definition/FeaturesConfig';
 import type { RenderingConfig } from '@core/templates/domain/definition/RenderingConfig';
 import { Template } from '@core/templates/domain/Template';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
+import { UnrestrictedTemplateAccessPolicy } from '@core/templates/services/UnrestrictedTemplateAccessPolicy';
 import { OriginalCaptionTrackReader } from '@core/translations/services/OriginalCaptionTrackReader';
 import { UserTemplatesStore } from '@core/user-templates/store/UserTemplatesStore';
 import { AnimationPresetReadout } from '@core/editor-operations/services/AnimationPresetReadout';
@@ -55,7 +57,11 @@ import { EditorRefParser } from '@core/editor-operations/services/EditorRefParse
 import { ElementStyleReadout } from '@core/editor-operations/services/ElementStyleReadout';
 import { GraphicReadout } from '@core/editor-operations/services/GraphicReadout';
 import { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
+import { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { SheetReadout } from '@core/editor-operations/services/SheetReadout';
+import { FontScriptClassifier } from '@core/fonts/services/FontScriptClassifier';
+import { ScriptRowResolver } from '@core/fonts/services/ScriptRowResolver';
+import { UserBlobsStore } from '@core/user-blobs/store/UserBlobsStore';
 import { SheetRefResolver } from '@core/editor-operations/services/SheetRefResolver';
 import { ShotLayerReadout } from '@core/editor-operations/services/ShotLayerReadout';
 import { ShotReadout } from '@core/editor-operations/services/ShotReadout';
@@ -96,7 +102,9 @@ export class ReadOperationsFixture {
   readonly template: Template;
 
   private readonly parser = new EditorRefParser();
+  readonly userBlobs = new UserBlobsStore([]);
   private readonly format = new ReadoutFormatter();
+  private readonly fonts = new OperationFontResolver(this.userBlobs, new ScriptRowResolver(new FontScriptClassifier()));
   private readonly graphicPresets = new BuiltinGraphicPresetCatalog();
   private readonly originalCaptions = new OriginalCaptionTrackReader();
   private readonly styles = new ElementStyleReadout(this.format);
@@ -162,7 +170,7 @@ export class ReadOperationsFixture {
   }
 
   getProject(): GetProjectOperation {
-    return new GetProjectOperation(this.store, this.shotRefs, this.shotReadout, this.sounds, this.originalCaptions, this.parser, this.format);
+    return new GetProjectOperation(this.store, this.shotRefs, this.shotReadout, this.sounds, this.originalCaptions, this.parser, this.fonts, this.format);
   }
 
   getTranscript(): GetTranscriptOperation {
@@ -177,19 +185,20 @@ export class ReadOperationsFixture {
     );
   }
 
-  getElement(): GetElementOperation {
+  getElement(templateAccessPolicy: TemplateAccessPolicy = new UnrestrictedTemplateAccessPolicy()): GetElementOperation {
     return new GetElementOperation(
       this.store,
       this.parser,
       new CaptionRefResolver(this.store, this.parser),
       this.shotRefs,
       new SheetRefResolver(this.store, this.parser),
-      new CaptionElementReadout(this.parser, this.styles, this.format, this.shownDecorations),
+      new CaptionElementReadout(this.parser, this.styles, this.format, this.shownDecorations, this.fonts),
       this.layers,
       this.shotReadout,
-      new SheetReadout(this.parser, this.styles, this.format),
+      new SheetReadout(this.parser, this.styles, this.format, this.fonts),
       this.sounds,
       new ElementCssReads(this.store),
+      templateAccessPolicy,
     );
   }
 
@@ -209,6 +218,7 @@ export class ReadOperationsFixture {
       new StaticFileBuiltinSoundCatalog(BUILTIN_SOUND_PACK, '/'),
       this.media,
       new ColorGradeLooks(),
+      this.fonts,
       this.format,
     );
   }
@@ -301,7 +311,7 @@ export class ReadOperationsFixture {
   }
 
   private buildShots(): ShotPartition {
-    const card = this.graphicPresets.starter().graphic;
+    const card = this.graphicPresets.list().find((preset) => preset.id === 'lower-third')!.graphic;
     return ShotPartition.fromSnapshot({
       maxShotSec: 4,
       shots: [

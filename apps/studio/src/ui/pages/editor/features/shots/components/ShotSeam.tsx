@@ -9,11 +9,8 @@ import { useShotTransitionRequest } from '@ui/pages/editor/hooks/useShotTransiti
 import { SpotlightContext, type SpotlightRequest } from '@ui/pages/editor/features/element/SpotlightContext';
 import { formatTime } from '@ui/pages/editor/features/transcript/utils';
 import { ShotTransitionIcon } from '@ui/pages/editor/features/shots/components/ShotTransitionIcon';
-import {
-  SHOT_TRANSITION_LABELS,
-  SHOT_TRANSITION_SOUND_SCREEN,
-  ShotTransitionPanel,
-} from '@ui/pages/editor/features/shots/components/ShotTransitionPanel';
+import { SHOT_TRANSITION_LABELS } from '@ui/pages/editor/features/shots/components/ShotTransitionCards';
+import { SHOT_TRANSITION_SOUND_SCREEN, ShotTransitionPanel } from '@ui/pages/editor/features/shots/components/ShotTransitionPanel';
 import { ShotTransitionSoundScreen } from '@ui/pages/editor/features/shots/components/ShotTransitionSoundScreen';
 
 interface ShotSeamProps {

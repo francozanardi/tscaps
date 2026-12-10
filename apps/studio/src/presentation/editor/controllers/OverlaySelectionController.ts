@@ -38,8 +38,24 @@ export interface ShotSelection {
   readonly shotId: string;
 }
 
-/** What is picked: a caption element, one shot layer, several, a shot, or nothing (`null`). */
-export type OverlaySelection = CaptionSelection | ShotLayerSelection | ShotLayerGroupSelection | ShotSelection | null;
+/**
+ * Several shots picked together from the shots panel, to set what they
+ * share on all of them, in the panel's order. Never picked off the
+ * frame.
+ */
+export interface ShotGroupSelection {
+  readonly kind: 'shots';
+  readonly shotIds: ReadonlyArray<string>;
+}
+
+/** What is picked: a caption element, one shot layer, several, a shot, several, or nothing (`null`). */
+export type OverlaySelection =
+  | CaptionSelection
+  | ShotLayerSelection
+  | ShotLayerGroupSelection
+  | ShotSelection
+  | ShotGroupSelection
+  | null;
 
 /** Viewport-coordinate anchor for the right-click popover; `null` when closed. */
 export type OverlayPopoverAnchor = { x: number; y: number } | null;
@@ -179,7 +195,8 @@ export class OverlaySelectionController {
     switch (this.selection.kind) {
       case 'caption': return this.paintedSegmentIds.has(this.selection.segmentId) ? this.selection : null;
       case 'shot-layer': return this.paintedShotLayerIds.has(this.selection.layerId) ? this.selection : null;
-      case 'shot-layers': return this.selection;
+      case 'shot-layers':
+      case 'shots': return this.selection;
       case 'shot': return this.paintedShotLayerIds.has(ShotVideoLayerId.of(this.selection.shotId)) ? this.selection : null;
     }
   }
@@ -250,6 +267,21 @@ export class OverlaySelectionController {
       return;
     }
     this.setSelection({ kind: 'shot-layers', layerIds: [...layerIds] });
+    this.emitDirectPick();
+  }
+
+  /**
+   * Picks several shots to be edited together, because the user asked
+   * to, which is a direct pick. One shot is picked as itself; none picks
+   * nothing and changes nothing.
+   */
+  pickShots(shotIds: ReadonlyArray<string>): void {
+    if (shotIds.length === 0) return;
+    if (shotIds.length === 1) {
+      this.pickShot(shotIds[0]!);
+      return;
+    }
+    this.setSelection({ kind: 'shots', shotIds: [...shotIds] });
     this.emitDirectPick();
   }
 

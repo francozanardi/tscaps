@@ -30,12 +30,14 @@ import { FontWeightField } from '@core/elements/domain/fields/FontWeightField';
 import { ElementControlCssWriter } from '@core/elements/services/css/ElementControlCssWriter';
 import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
 import { Sheet } from '@core/sheets/domain/Sheet';
 import { SheetAnimationSet } from '@core/sheets/domain/SheetAnimationSet';
 import { CalendarDateParser } from '@core/templates/domain/CalendarDateParser';
 import { TemplateSoundReader } from '@core/templates/services/TemplateSoundReader';
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
 import { StyleControlCatalog } from '@core/templates/domain/definition/StyleControlCatalog';
 import { BuiltinTemplateAssetsBuilder } from '@core/templates/infrastructure/BuiltinTemplateAssetsBuilder';
 import { LocalFileTemplateLoader } from '@core/templates/infrastructure/LocalFileTemplateLoader';
@@ -665,6 +667,7 @@ function templateLoader(): LocalFileTemplateLoader {
     new BuiltinTemplateAssetsBuilder(css, configs, {}, controls, animations, fonts).build(),
     new CssAssetReferenceResolver(new BuiltinAssetRepositoryBuilder(assets).build()),
     new SegmentSplitterRegistry(new TagConditionParser()),
+    new DerivedTaggerRegistry(tags),
     new LineSplitterRegistry(tags),
     new EffectRegistry(),
     new SvgFilterDefinitionsParser(),
@@ -675,6 +678,7 @@ function templateLoader(): LocalFileTemplateLoader {
     new CalendarDateParser(),
     new TemplateSoundReader(),
     new ModeMatcherRegistry(new TagConditionParser()),
+    new ApplyTimeRuleRegistry(new TagConditionParser()),
   );
 }
 

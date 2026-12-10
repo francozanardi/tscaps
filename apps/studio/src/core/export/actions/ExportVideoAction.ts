@@ -10,7 +10,8 @@ import type {
   VideoEncoderSelection,
 } from '@tscaps/engine';
 import { AudioMix } from '@core/audio-mix/domain/AudioMix';
-import type { AudioMixEncodeSupport } from '@core/export/domain/AudioMixEncodeSupport';
+import type { PlannedSoundtrack } from '@core/export/domain/PlannedSoundtrack';
+import type { ExportSoundtrackPlanner } from '@core/export/services/ExportSoundtrackPlanner';
 import type { OriginalCaptionTrackReader } from '@core/translations/services/OriginalCaptionTrackReader';
 import type { ShotPartition } from '@core/shots/domain/ShotPartition';
 import type { EditorStore } from '@core/editor/store/EditorStore';
@@ -18,6 +19,7 @@ import type { FileDownloader } from '@core/_shared/domain/FileDownloader';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { ExportPauseCoordinator } from '@core/export/services/ExportPauseCoordinator';
 import type { ExportCancelCoordinator } from '@core/export/services/ExportCancelCoordinator';
+import type { ExportDownload } from '@core/export/domain/ExportDownload';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
 import type { ExportWriterFactory } from '@core/export/domain/ExportWriterFactory';
 import type { ExportProgressStore } from '@core/export/store/ExportProgressStore';
@@ -30,7 +32,7 @@ import type { ExportRenderJobBuilder } from '@core/export/services/ExportRenderJ
 import type { OriginalVideoResolver } from '@core/videos/services/OriginalVideoResolver';
 import type { SaveProjectAction } from '@core/projects/actions/SaveProjectAction';
 import type { NonBlockingFailureReporter } from '@core/errors/services/NonBlockingFailureReporter';
-import type { ExportAudioMixOutcome, ExportRunTelemetry, ExportUnavailableFilesKind } from '@core/export/services/ExportRunTelemetry';
+import type { ExportRunTelemetry, ExportUnavailableFilesKind } from '@core/export/services/ExportRunTelemetry';
 import type { VisibilitySpan, VisibilityTracker } from '@core/_shared/domain/VisibilityTracker';
 import type { ExportAccessPolicy } from '@core/export/domain/ExportAccessPolicy';
 import type { VideoBlobSource } from '@core/videos/domain/VideoBlobLookup';
@@ -58,17 +60,6 @@ export interface ExportVideoOptions {
   audio?: 'keep' | 'discard';
 }
 
-/** The soundtrack a run is meant to carry, as settled before it starts. */
-interface PlannedSoundtrack {
-  /** What the render mixes: the project's, or the empty mix when it cannot be written here. */
-  readonly mix: AudioMix;
-  /** Whether the project's soundtrack adds sounds (clips, a layer's own sound), rather than only changing the video's own. */
-  readonly hasSounds: boolean;
-  /** The codec it is to be written with; null when none can be. */
-  readonly codec: string | null;
-  /** Why it is left out before the run, or null when it goes in. */
-  readonly droppedReason: AudioMixDropReason | null;
-}
 
 /**
  * Runs one export from the editor: plans what to burn, opens a writer,
@@ -113,7 +104,7 @@ export class ExportVideoAction {
     private readonly videoIsUploaded: boolean,
     private readonly mediaAssets: MediaAssetStore,
     private readonly originalCaptions: OriginalCaptionTrackReader,
-    private readonly audioMixEncodeSupport: AudioMixEncodeSupport,
+    private readonly soundtracks: ExportSoundtrackPlanner,
     private readonly planRequests: ExportRenderPlanRequestBuilder,
     private readonly jobs: ExportRenderJobBuilder,
   ) {}
@@ -128,8 +119,8 @@ export class ExportVideoAction {
     // interactive prompt we abort without spending any encoding time.
     const writer = await this.openWriter(options.format);
     if (!writer) return;
-    const soundtrack = await this.planSoundtrack(options, state.audio);
-    const inputAudio = this.inputAudioOf(options, state.audio);
+    const soundtrack = await this.soundtracks.plan(options, state.audio);
+    const inputAudio = this.soundtracks.inputAudioOf(options, state.audio);
 
     // The phase follows what can be read, not what the store holds: a
     // picked file whose bytes have gone away leaves the run waiting on
@@ -145,38 +136,6 @@ export class ExportVideoAction {
     void this.persistAlongsideRender();
 
     await this.runRender(options, inputAudio, writer, sheets, fileInEditor, originalPhase, soundtrack);
-  }
-
-  /**
-   * The soundtrack this run carries, or null when it is meant to carry
-   * none: the project has no clip and leaves the video's own sound at
-   * its level or all the way down, or the export leaves the sound out.
-   *
-   * A level alone that no codec can write is not worth saying anything
-   * about: the video's own sound goes in at its own level, as it would
-   * without a soundtrack.
-   */
-  private async planSoundtrack(options: ExportVideoOptions, audio: AudioMix): Promise<PlannedSoundtrack | null> {
-    if (options.audio === 'discard' || !this.isMixed(audio)) return null;
-    const hasSounds = audio.hasSounds();
-    const codec = await this.audioMixEncodeSupport.codecFor(options.format);
-    if (codec === null) {
-      return hasSounds ? { mix: AudioMix.empty(), hasSounds, codec, droppedReason: 'no-encodable-target-codec' } : null;
-    }
-    return { mix: audio, hasSounds, codec, droppedReason: null };
-  }
-
-  /**
-   * Whether `audio` asks for a mix: sounds to add, or the video's own
-   * sound above silence and off its own level, all along or in a shot.
-   */
-  private isMixed(audio: AudioMix): boolean {
-    return audio.hasSounds() || (audio.sourceVolume > 0 && (audio.sourceVolume !== 1 || audio.hasShotVideoVolumes()));
-  }
-
-  /** What becomes of the video's own sound: left out when the export or the soundtrack turns it off. */
-  private inputAudioOf(options: ExportVideoOptions, audio: AudioMix): 'keep' | 'discard' | undefined {
-    return audio.sourceVolume === 0 ? 'discard' : options.audio;
   }
 
   /**
@@ -262,19 +221,23 @@ export class ExportVideoAction {
         (p) => this.updateProgress(p.percent),
       );
 
-      const file = await writer.finalize();
-      if (file) this.triggerDownload(file, options.format);
+      const delivery = await writer.finalize();
+      const download = delivery.kind === 'download' ? this.download(delivery.file, options.format, visibilitySpan) : null;
 
-      this.exportStore.finish(this.noticeFor(options.format, audioDiscardedReason, audioMixDroppedReason, soundtrack));
+      this.exportStore.finish(this.noticeFor(options.format, audioDiscardedReason, audioMixDroppedReason, soundtrack), download);
       this.runTelemetry.completed({
         options,
         elapsedMs: Math.round(performance.now() - startedAt),
         sheets,
         audioDiscardedReason,
-        audioMix: this.audioMixOutcome(soundtrack, plan, audioMixDroppedReason, audioMixInputFallbackError),
+        audioMix: this.soundtracks.outcomeOf(soundtrack, plan, audioMixDroppedReason, audioMixInputFallbackError),
         decoderSelection,
         encoderSelection,
         videoSource,
+        visibility: visibilitySpan,
+        outputBytes: delivery.kind === 'download' ? delivery.file.size : null,
+        // The editor renders the source the person picked, never a rewrite of it.
+        sourceRewrite: null,
       });
     } catch (err) {
       await writer.abort();
@@ -364,22 +327,6 @@ export class ExportVideoAction {
     return null;
   }
 
-  private audioMixOutcome(
-    soundtrack: PlannedSoundtrack | null,
-    plan: ExportRenderPlan,
-    droppedReason: AudioMixDropReason | null,
-    inputFallbackError: string | null,
-  ): ExportAudioMixOutcome | null {
-    if (soundtrack === null) return null;
-    return {
-      layerCount: plan.audioMix?.layers.length ?? 0,
-      unavailableFileCount: plan.unavailableAudio.length,
-      codec: soundtrack.codec,
-      droppedReason,
-      inputFallbackError,
-    };
-  }
-
   private describeError(error: unknown): string {
     if (error instanceof Error) return `${error.name}: ${error.message}`;
     return String(error);
@@ -422,6 +369,7 @@ export class ExportVideoAction {
       decoderSelection,
       encoderSelection,
       videoSource,
+      sourceRewrite: null,
     });
     this.editorStore.patch({ error: appError });
     this.exportStore.finish(null);
@@ -500,7 +448,20 @@ export class ExportVideoAction {
     }
   }
 
-  private triggerDownload(blob: Blob, format: OutputFormat): void {
-    this.fileDownloader.download(blob, `subtitled.${format}`);
+  /**
+   * Hands the finished file to a browser download, and describes it so
+   * it can be downloaded again.
+   */
+  private download(file: File, format: OutputFormat, visibilitySpan: VisibilitySpan): ExportDownload {
+    const fileName = `subtitled.${format}`;
+    this.fileDownloader.download(file, fileName);
+    return {
+      file,
+      fileName,
+      format,
+      checkpointId: this.editorStore.history().headId,
+      finishedAt: Date.now(),
+      pageHiddenAtFinish: visibilitySpan.currentState === 'hidden',
+    };
   }
 }

@@ -42,7 +42,9 @@ export class DeleteWordsAction {
     }
     if (next === document) return;
 
-    next = this.deriver.reapplyEffects(next, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const withEffects = this.deriver.reapplyEffects(next, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    next = this.deriver.retag(withEffects, snap.sheets, geometry);
 
     this.store.commit('Delete words');
     this.store.patch({ document: next });

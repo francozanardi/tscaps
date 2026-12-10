@@ -19,7 +19,6 @@ export { GraphemeWordSplitter } from '@modules/splitting/GraphemeWordSplitter';
 export { GreedyLimitByCharsSegmentSplitter } from '@modules/splitting/GreedyLimitByCharsSegmentSplitter';
 export type { GreedyLimitByCharsConfig } from '@modules/splitting/GreedyLimitByCharsSegmentSplitter';
 export { IsolatedWordLineSplitter } from '@modules/splitting/IsolatedWordLineSplitter';
-export type { IsolatedWordLineSplitterConfig, IsolatedWordPick, IsolatedWordSearchFrom } from '@modules/splitting/IsolatedWordLineSplitter';
 export { LimitByCharsSegmentSplitter } from '@modules/splitting/LimitByCharsSegmentSplitter';
 export type { LimitByCharsConfig } from '@modules/splitting/LimitByCharsSegmentSplitter';
 export { LimitByScaledCharsSegmentSplitter } from '@modules/splitting/LimitByScaledCharsSegmentSplitter';

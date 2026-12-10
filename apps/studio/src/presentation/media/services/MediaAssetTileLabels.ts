@@ -17,6 +17,8 @@ export class MediaAssetTileLabels {
         return 'GIF';
       case 'audio':
         return 'Audio';
+      case 'data':
+        return 'Data';
     }
   }
 

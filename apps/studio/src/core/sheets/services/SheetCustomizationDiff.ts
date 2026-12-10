@@ -1,3 +1,4 @@
+import type { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { TypographyConfig } from '@core/sheets/domain/TypographyConfig';
 
@@ -13,6 +14,8 @@ import type { TypographyConfig } from '@core/sheets/domain/TypographyConfig';
  * Pure: no I/O, no mutation, no observable state.
  */
 export class SheetCustomizationDiff {
+
+  constructor(private readonly equality: StructuralEquality) {}
 
   diff(sheet: Sheet): readonly string[] {
     const customized: string[] = [];
@@ -56,10 +59,19 @@ export class SheetCustomizationDiff {
       sheet.modeLayouts.map((layout) => layout.lineSplitterConfig),
       templateLayouts.map((layout) => layout.lineSplitterConfig),
     );
+    const modeDerivedTaggersEdited = !this.structurallyEqual(
+      sheet.modeLayouts.map((layout) => layout.derivedTaggerConfigs),
+      templateLayouts.map((layout) => layout.derivedTaggerConfigs),
+    );
     if (modeSegmentsEdited || !this.structurallyEqual(sheet.segmentSplitterConfigs, sheet.template.segmentSplitterConfigs)) {
       out.push('segment_splitter');
     }
-    if (modeLinesEdited || !this.structurallyEqual(sheet.lineSplitterConfig, sheet.template.lineSplitter)) {
+    if (
+      modeLinesEdited
+      || modeDerivedTaggersEdited
+      || !this.structurallyEqual(sheet.lineSplitterConfig, sheet.template.lineSplitter)
+      || !this.structurallyEqual(sheet.derivedTaggerConfigs, sheet.template.derivedTaggerConfigs)
+    ) {
       out.push('line_splitter');
     }
   }
@@ -75,15 +87,7 @@ export class SheetCustomizationDiff {
     if (sheet.filtersSvgOverride !== null) out.push('filters_svg_override');
   }
 
-  /**
-   * Structural equality for the configs the sheet holds. Both sides
-   * come from the same template-derivation path so key order is
-   * stable, which lets the JSON encoding double as a canonical form —
-   * a font stack included, since it serializes its faces in one fixed
-   * order whatever it holds.
-   */
   private structurallyEqual(a: unknown, b: unknown): boolean {
-    if (a === b) return true;
-    return JSON.stringify(a) === JSON.stringify(b);
+    return this.equality.equal(a, b);
   }
 }

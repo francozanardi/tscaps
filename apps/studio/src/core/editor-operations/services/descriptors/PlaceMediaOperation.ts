@@ -83,6 +83,9 @@ export class PlaceMediaOperation implements EditorOperation {
     if (asset.type === 'audio') {
       return { ok: false, problem: this.error(`"${asset.fileName}" is an audio file, which a shot cannot show; add it as a sound with add_sounds.`) };
     }
+    if (asset.type === 'data') {
+      return { ok: false, problem: this.error(`"${asset.fileName}" is a file of data, which a shot cannot show.`) };
+    }
     return { ok: true, asset };
   }
 

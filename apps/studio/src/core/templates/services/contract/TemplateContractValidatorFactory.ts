@@ -35,6 +35,8 @@ import { UnsupportedBrowsersTemplateJsonContractRule } from '@core/templates/ser
 import { TileTemplateJsonContractRule } from '@core/templates/services/contract/TileTemplateJsonContractRule';
 import { SoundsTemplateJsonContractRule } from '@core/templates/services/contract/SoundsTemplateJsonContractRule';
 import { ModesTemplateJsonContractRule } from '@core/templates/services/contract/ModesTemplateJsonContractRule';
+import { OnApplyTemplateJsonContractRule } from '@core/templates/services/contract/OnApplyTemplateJsonContractRule';
+import { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
 
 /**
@@ -85,6 +87,7 @@ export class TemplateContractValidatorFactory {
         new TileTemplateJsonContractRule(),
         new SoundsTemplateJsonContractRule(this.builtinSounds, new TagConditionParser()),
         new ModesTemplateJsonContractRule(new ModeMatcherRegistry(new TagConditionParser())),
+        new OnApplyTemplateJsonContractRule(new ApplyTimeRuleRegistry(new TagConditionParser())),
       ],
     );
   }

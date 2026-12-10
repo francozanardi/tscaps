@@ -10,4 +10,6 @@ body { box-sizing: border-box; padding: 3vh 4vh 6vh; display: grid; place-items:
   font-family: 'Montserrat Variable', sans-serif; font-weight: 700; line-height: 1.28;
   letter-spacing: -0.005em; text-align: center; color: var(--ink);
 }
-.line { display: block; }
+/* A line too long for one row breaks into rows of even width, never leaving one word alone at the end. The style
+   alone: the `text-wrap` shorthand would also make the lines wrap, over the `nowrap` the code measures them under. */
+.line { display: block; text-wrap-style: balance; }

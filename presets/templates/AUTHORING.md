@@ -12,7 +12,7 @@ step 4, and steps 5 to 8 are the parts you add when you need them.
 - **New to the gallery?** Start here.
 - **Looking up a field, a variable, a rule?** Go straight to [`_docs/`](_docs) — the map is
   in [step 8](#step-8--where-to-go-next).
-- **About to open a PR?** [`_docs/checklist.md`](_docs/checklist.md).
+- **About to ship one?** [`_docs/checklist.md`](_docs/checklist.md).
 
 ---
 

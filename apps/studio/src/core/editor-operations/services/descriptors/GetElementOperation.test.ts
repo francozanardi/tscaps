@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Decoration, type Word } from '@tscaps/engine';
 import { ReadOperationsFixture } from '@core/editor-operations/testing/ReadOperationsFixture';
 import { AudioMix } from '@core/audio-mix/domain/AudioMix';
+import { CaptionScripts } from '@core/fonts/domain/CaptionScripts';
 
 /**
  * One element in full, by ref: what it is, where it sits and the style
@@ -103,6 +104,25 @@ describe('get_element', () => {
     });
   });
 
+  it('reads per-script fonts on a sheet with non-Latin scripts instead of only Latin', async () => {
+    const fixture = new ReadOperationsFixture();
+    const main = fixture.store.sheet('main')!;
+    const sinhala = main.with({
+      scripts: new CaptionScripts(null, new Set(['latin']), false, new Set([0x0d85])),
+      typographyConfig: {
+        ...main.typographyConfig,
+        fontStack: main.typographyConfig.fontStack.with('other', 'Gemunu Libre'),
+      },
+    });
+    fixture.store.patch({ sheets: fixture.store.snapshot().sheets.map((sheet) => (sheet.id === 'main' ? sinhala : sheet)) });
+
+    const result = await fixture.getElement().run({ element: 'sheet:main' });
+    const typography = (result.output as { typography: Record<string, unknown> }).typography;
+
+    expect(typography).not.toHaveProperty('font');
+    expect(typography['fonts']).toEqual({ latin: main.typographyConfig.fontStack.familyFor('latin'), other: 'Gemunu Libre' });
+  });
+
   it('answers a sheet\'s CSS and SVG filters as they apply now only when asked: its template\'s until edited', async () => {
     const fixture = new ReadOperationsFixture();
     const plain = await fixture.getElement().run({ element: 'sheet:main' });
@@ -114,6 +134,25 @@ describe('get_element', () => {
     expect(asked.output).toMatchObject({ css: '.segment { color: var(--text-color); }', filtersSvg: '' });
     expect(edited.output).toMatchObject({ filtersSvg: '<svg><filter id="mine"/></svg>' });
     expect(edited.output).not.toHaveProperty('css');
+  });
+
+  it('refuses include on a sheet whose template restricts code access while still answering its non-code details', async () => {
+    const fixture = new ReadOperationsFixture();
+    const restricted = {
+      isRestricted: () => true,
+      canAccessCode: () => false,
+      canSaveCopy: () => false,
+    };
+    const op = fixture.getElement(restricted);
+
+    const detail = await op.run({ element: 'sheet:main' });
+    const cssRead = await op.run({ element: 'sheet:main', include: ['css'] });
+    const filtersRead = await op.run({ element: 'sheet:main', include: ['filtersSvg'] });
+
+    expect(detail.ok).toBe(true);
+    expect(detail.output).not.toHaveProperty('css');
+    expect(cssRead.ok).toBe(false);
+    expect(filtersRead.ok).toBe(false);
   });
 
   it('refuses include on anything but a sheet', async () => {

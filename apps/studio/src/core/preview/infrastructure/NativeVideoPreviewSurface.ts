@@ -15,6 +15,7 @@ import type { PreviewFootageLayer } from '@core/preview/domain/PreviewFootageLay
 import { MediaElementAudioGraph } from '@core/preview/infrastructure/MediaElementAudioGraph';
 import { MediaElementAudioScheduleClock } from '@core/preview/infrastructure/MediaElementAudioScheduleClock';
 import { MediaElementPlaybackTimeSource } from '@core/preview/infrastructure/MediaElementPlaybackTimeSource';
+import { VideoFrameCallbackShownFrame } from '@core/preview/infrastructure/VideoFrameCallbackShownFrame';
 
 const TIME_DISPATCH_THRESHOLD_SEC = 0.001;
 
@@ -67,6 +68,7 @@ const CUT_EXIT_MARGIN_SEC = 0.02;
 export class NativeVideoPreviewSurface extends EventTarget implements VideoPreviewSurface {
 
   private videoElement: HTMLVideoElement | null = null;
+  private shownFrame: VideoFrameCallbackShownFrame | null = null;
   private audioGraph: MediaElementAudioGraph | null = null;
   private detachCutsListener: (() => void) | null = null;
 
@@ -102,15 +104,23 @@ export class NativeVideoPreviewSurface extends EventTarget implements VideoPrevi
   }
 
   start(container: HTMLElement): void {
-    if (this.videoElement) {
+    if (this.videoElement && this.shownFrame) {
       this.reparentVideoElement(container);
-      this.footageLayer.mount(container, new MediaElementPlaybackTimeSource(this.videoElement, this.readTimeMap), this.videoElement);
+      this.footageLayer.mount(
+        container,
+        new MediaElementPlaybackTimeSource(this.videoElement, this.readTimeMap),
+        this.videoElement,
+        this.shownFrame,
+      );
       return;
     }
     const video = this.buildVideoElement();
     container.appendChild(video);
     this.videoElement = video;
-    this.footageLayer.mount(container, new MediaElementPlaybackTimeSource(video, this.readTimeMap), video);
+    const shownFrame = new VideoFrameCallbackShownFrame(video, this.readTimeMap);
+    shownFrame.start();
+    this.shownFrame = shownFrame;
+    this.footageLayer.mount(container, new MediaElementPlaybackTimeSource(video, this.readTimeMap), video, shownFrame);
     this.audioGraph = new MediaElementAudioGraph(video);
     this.audioGraph.setLevel(this.currentVolume);
     this.audioLayers.mount(
@@ -132,6 +142,8 @@ export class NativeVideoPreviewSurface extends EventTarget implements VideoPrevi
     this.detachCutsListener = null;
     this.footageLayer.unmount();
     this.audioLayers.unmount();
+    this.shownFrame?.stop();
+    this.shownFrame = null;
     if (this.videoElement) {
       this.detachVideoElementListeners(this.videoElement);
       this.videoElement.remove();

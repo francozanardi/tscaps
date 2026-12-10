@@ -22,10 +22,17 @@ function lineOf(text: string, props: { id?: string } = {}): Line {
   return new Line({ words, ...props });
 }
 
-describe('StructureTagger', () => {
+function isolatedWord(text: string): Word {
+  return new Word({
+    text,
+    time: new TimeFragment(0, 1),
+    structureTags: new Set([Tag.of(StructureTag.ISOLATED_WORD)]),
+  });
+}
 
+describe('StructureTagger', () => {
   it('says when a segment opens or closes with its isolated line, and only then', () => {
-    const isolated = new Line({ words: [new Word({ text: 'nobody', time: new TimeFragment(0, 1) })], structureTags: new Set([Tag.of(StructureTag.ISOLATED_LINE)]) });
+    const isolated = new Line({ words: [isolatedWord('nobody')] });
     const rest = lineOf('talks about it');
     const tagsOf = (lines: Line[]): string[] => {
       const document = new Document({ sections: [new Section({ segments: [new Segment({ lines })], kind: 'main' })] });
@@ -53,18 +60,26 @@ describe('StructureTagger', () => {
     expect(tagged.id).toBe('line-1');
   });
 
-  it('keeps a line marked isolated while it holds a single word', () => {
+  it('derives ISOLATED_LINE statelessly from a sole word carrying ISOLATED_WORD and preserves ISOLATED_WORD', () => {
+    const line = new Line({ words: [isolatedWord('captions')] });
+    const tagged = firstLineOf(new StructureTagger().tag(documentOf(line)));
+    expect([...tagged.structureTags].map((tag) => tag.name)).toContain(StructureTag.ISOLATED_LINE);
+    expect(tagged.words[0]!.hasTagName(StructureTag.ISOLATED_WORD)).toBe(true);
+  });
+
+  it('does not derive ISOLATED_LINE when the line holds another word alongside ISOLATED_WORD', () => {
     const line = new Line({
-      words: [new Word({ text: 'captions', time: new TimeFragment(0, 1) })],
+      words: [isolatedWord('captions'), new Word({ text: 'matter', time: new TimeFragment(1, 2) })],
       structureTags: new Set([Tag.of(StructureTag.ISOLATED_LINE)]),
     });
     const tagged = firstLineOf(new StructureTagger().tag(documentOf(line)));
-    expect([...tagged.structureTags].map((tag) => tag.name)).toContain(StructureTag.ISOLATED_LINE);
+    expect([...tagged.structureTags].map((tag) => tag.name)).not.toContain(StructureTag.ISOLATED_LINE);
+    expect(tagged.words[0]!.hasTagName(StructureTag.ISOLATED_WORD)).toBe(true);
   });
 
-  it('drops the isolated mark once the line holds more than one word', () => {
+  it('does not keep a stale ISOLATED_LINE when the sole word does not carry ISOLATED_WORD', () => {
     const line = new Line({
-      words: lineOf('captions matter').words,
+      words: [new Word({ text: 'captions', time: new TimeFragment(0, 1) })],
       structureTags: new Set([Tag.of(StructureTag.ISOLATED_LINE)]),
     });
     const tagged = firstLineOf(new StructureTagger().tag(documentOf(line)));

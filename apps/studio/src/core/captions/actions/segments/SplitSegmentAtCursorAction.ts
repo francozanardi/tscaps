@@ -1,5 +1,6 @@
 import { Document, Section, Segment, TimeFragment, type Word } from '@tscaps/engine';
 import type { EditorStore } from '@core/editor/store/EditorStore';
+import type { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
 import { CharOwnership } from '@core/captions/domain/CharOwnership';
 import { SegmentRecompiler, type NeighborWindow } from '@core/captions/services/SegmentRecompiler';
@@ -8,7 +9,9 @@ import { SegmentRecompiler, type NeighborWindow } from '@core/captions/services/
  * `Ctrl+Enter` from within a scene's textarea: splits the scene in two
  * at the textarea cursor. Each half is recompiled with its own neighbor
  * window so surviving words keep their times and inserts get heuristic
- * times bounded by the split.
+ * times bounded by the split. Both halves are the person's shape, so they
+ * stop resting and their template's own rules decide whether a word of
+ * either stands out.
  */
 export class SplitSegmentAtCursorAction {
   private readonly recompiler = new SegmentRecompiler();
@@ -17,6 +20,7 @@ export class SplitSegmentAtCursorAction {
     private readonly store: EditorStore,
     private readonly deriver: DocumentDeriver,
     private readonly videoDurationProvider: () => number,
+    private readonly applyTimeTags: ApplyTimeTagWriter,
   ) {}
 
   execute(args: { segmentId: string; text: string; ownership: CharOwnership; cursorPos: number }): void {
@@ -80,11 +84,13 @@ export class SplitSegmentAtCursorAction {
 
   private _commit(newDoc: Document, editedSegmentIds: string[], segmentId: string): void {
     const snap = this.store.snapshot();
-    const retagged = this.deriver.retag(newDoc);
-    const withEffects = this.deriver.reapplyEffects(retagged, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const released = this.applyTimeTags.releaseRest(newDoc, new Set(editedSegmentIds));
+    const withEffects = this.deriver.reapplyEffects(released, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const retagged = this.deriver.retag(withEffects, snap.sheets, geometry);
     const frozenSegments = snap.frozenSegments.withStructurallyEdited(editedSegmentIds);
     this.store.commit('Split scene', 'caption-edit:' + segmentId);
-    this.store.patch({ document: withEffects, frozenSegments });
+    this.store.patch({ document: retagged, frozenSegments });
   }
 
   private _locate(

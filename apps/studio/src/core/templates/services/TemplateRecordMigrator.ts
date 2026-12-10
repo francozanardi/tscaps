@@ -3,6 +3,7 @@ import type { StoredFontStackReader } from '@core/fonts/services/StoredFontStack
 import { TemplateRecordV1ToV2Migration } from '@core/templates/services/TemplateRecordV1ToV2Migration';
 import { TemplateRecordV2ToV3Migration } from '@core/templates/services/TemplateRecordV2ToV3Migration';
 import { TemplateRecordV3ToV4Migration } from '@core/templates/services/TemplateRecordV3ToV4Migration';
+import { TemplateRecordV4ToV5Migration } from '@core/templates/services/TemplateRecordV4ToV5Migration';
 
 /**
  * Stable wire schema version for persisted user templates. Bump on
@@ -11,7 +12,7 @@ import { TemplateRecordV3ToV4Migration } from '@core/templates/services/Template
  * constructor — bumping without registering the step makes every
  * stored template at the old version fail to load at boot.
  */
-export const TEMPLATE_RECORD_CURRENT_VERSION = 4;
+export const TEMPLATE_RECORD_CURRENT_VERSION = 5;
 
 /**
  * Runs registered `TemplateRecordMigration` steps in sequence to
@@ -42,6 +43,7 @@ export class TemplateRecordMigrator {
     this.register(new TemplateRecordV1ToV2Migration(fontStackReader));
     this.register(new TemplateRecordV2ToV3Migration());
     this.register(new TemplateRecordV3ToV4Migration());
+    this.register(new TemplateRecordV4ToV5Migration());
   }
 
   /**

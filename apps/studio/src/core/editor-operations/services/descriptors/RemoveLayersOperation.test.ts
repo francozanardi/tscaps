@@ -11,7 +11,7 @@ describe('remove_layers', () => {
     const fixture = new ShotOperationsFixture();
     fixture.addFile('pic', 'image');
     await fixture.actions.showFile.execute(fixture.shot(1).shot.id, 'pic', 'assistant');
-    const graphicId = fixture.actions.addGraphic.execute(fixture.shot(3).shot.id, fixture.graphicPresets.starter())!;
+    const graphicId = fixture.actions.addGraphic.execute(fixture.shot(3).shot.id, fixture.graphicPresets.list().find((preset) => preset.id === 'lower-third')!)!;
     const pictureId = fixture.shot(1).shot.layers[0]!.id;
 
     const result = await operationOn(fixture).run({ layers: [`layer:${graphicId}`, 'layer:gone'] });

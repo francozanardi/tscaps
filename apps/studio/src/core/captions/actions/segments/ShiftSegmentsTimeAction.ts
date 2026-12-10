@@ -44,8 +44,9 @@ export class ShiftSegmentsTimeAction {
       shifted, snap.sheets, snap.video.duration, snap.decorationOverrides,
     );
 
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
     this.store.commit('Move scenes', 'segment-shift:' + [...ids].join(','));
-    this.store.patch({ document: this.deriver.retag(restamped) });
+    this.store.patch({ document: this.deriver.retag(restamped, snap.sheets, geometry) });
   }
 
   private _shiftAll(document: Document, ids: ReadonlySet<string>, deltaSec: number): Document {

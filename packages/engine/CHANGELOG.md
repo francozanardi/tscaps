@@ -9,6 +9,21 @@ git history for their contents.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+### Added
+- `--word-offset-em` (`CssVariable.WORD_OFFSET_EM`): how far each word's box starts from the start of its line's box, as a multiple of the word's font size, measured before any transform and published only when the stylesheet reads it. With `--line-width-em`, a word can paint its own stretch of a background spanning its whole line. `LayoutOffsetReader` reads it the way the renderer does, for a consumer measuring its own preview.
+- `RemovePunctuationEffect` takes the marks it strips as a second constructor argument, each a literal string matched at the end of a word; `RemovePunctuationEffect.DEFAULT_MARKS` is the set it strips without one, which keeps `?` and `!`.
+- `MediaBunnyTranscodeRequest.audioTimeMap`: the time windows to drop from the source's audio, on the audio track's own timestamps, for a source whose audio leaves out other stretches than its video. The output's length still follows `timeMap`, which it defaults to.
+- `IsolatedWordTagger` picks the word of each segment that stands apart on its own line and marks it with a new tag, `StructureTag.ISOLATED_WORD`. `IsolatedWordTaggerConfig` takes the selection rules `IsolatedWordLineSplitter` used to hold, plus `exceptWords`, a `TagCondition` for words never picked; a third constructor argument (`IsolatedWordRelaxedRules`) picks the word of the segments matching its `when` with a tagger of other rules.
+- `CompositeTagger` runs taggers in order, each over the previous one's output. `TagRoutedTagger` tags each segment with the tagger of the first `TaggerRoute` whose condition holds over the segment's tags and its words', or with a fallback.
+
+### Changed
+- **Breaking:** `IsolatedWordLineSplitter` no longer chooses the word. It breaks each segment around the word carrying `StructureTag.ISOLATED_WORD`, and keeps a segment with none on one line, so pair it with `IsolatedWordTagger` before splitting. `IsolatedWordLineSplitterConfig` is gone; `IsolatedWordPick` and `IsolatedWordSearchFrom` now come from the tagging module, under the same names.
+- `StructureTagger` derives `ISOLATED_LINE` from the document as it stands: a line carries it exactly when it holds a single word marked `ISOLATED_WORD`. `OPENS_WITH_ISOLATED_LINE` and `CLOSES_WITH_ISOLATED_LINE` follow from it, and the word tags earlier taggers set are kept.
+- `CssScoper` drops `@import` rules, since an imported stylesheet cannot be scoped.
+- `SvgFilterDefinitionsParser` accepts only standard filter primitives inside a `<filter>`, `feImage` excluded, and rejects `on*`, `href`, `xlink:href` and `style` attributes and SMIL animation elements anywhere in it. `SvgFilter` escapes the values it puts in place of `var()` references.
+
 ## [0.8.0] - 2026-11-21
 
 ### Added

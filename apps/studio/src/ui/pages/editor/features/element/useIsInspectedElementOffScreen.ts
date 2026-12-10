@@ -5,8 +5,8 @@ import type { InspectedElement } from '@ui/pages/editor/features/element/useInsp
 /**
  * Whether the playhead is off the element being edited: a caption
  * element, a layer, or a shot, whose own video is what is off. False
- * for several layers edited together, which sit in different shots and
- * so cannot be said to be off screen.
+ * for several layers or shots edited together, which sit in different
+ * shots and so cannot be said to be off screen.
  */
 export function useIsInspectedElementOffScreen(
   element: InspectedElement | null,
@@ -14,6 +14,6 @@ export function useIsInspectedElementOffScreen(
 ): boolean {
   const subscribe = useCallback((notify: () => void) => selectionController.subscribe(notify), [selectionController]);
   const isOnScreen = useSyncExternalStore(subscribe, () => selectionController.paintedSelectionSnapshot() !== null);
-  if (element === null || element.kind === 'shot-layers') return false;
+  if (element === null || element.kind === 'shot-layers' || element.kind === 'shots') return false;
   return !isOnScreen;
 }

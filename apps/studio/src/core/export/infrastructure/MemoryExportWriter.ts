@@ -1,4 +1,5 @@
 import type { RenderOutputChunk } from '@tscaps/engine';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
 
 /**
@@ -33,7 +34,7 @@ export class MemoryExportWriter implements ExportWriter {
     });
   }
 
-  async finalize(): Promise<File | null> {
+  async finalize(): Promise<ExportDelivery> {
     if (!this.opened) throw new Error('writer not opened');
     let size = 0;
     for (const chunk of this.chunks) {
@@ -43,7 +44,7 @@ export class MemoryExportWriter implements ExportWriter {
     const buffer = new Uint8Array(size);
     for (const chunk of this.chunks) buffer.set(chunk.data, chunk.position);
     this.chunks = [];
-    return new File([buffer], 'export');
+    return { kind: 'download', file: new File([buffer], 'export') };
   }
 
   async abort(): Promise<void> {

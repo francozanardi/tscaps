@@ -1,12 +1,11 @@
 import type { OutputFormat, RenderOutputChunk } from '@tscaps/engine';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
 import type {
   OpfsWriterInbound,
   OpfsWriterOutbound,
 } from '@core/_shared/opfs/OpfsWriterWorkerHost';
 import { WorkerBoundaryError } from '@core/_shared/workers/WorkerBoundaryError';
-
-const OPFS_PREFIX = 'export-';
 
 interface PendingJob {
   resolve: (response: Extract<OpfsWriterOutbound, { type: 'ok' }>) => void;
@@ -21,11 +20,14 @@ interface PendingJob {
  * when that file is handed to an `<a download>`, so the bytes never
  * need to live in heap.
  *
- * The fallback path in browsers without `showSaveFilePicker` (Firefox,
- * Safari) where the only alternative is to accumulate the whole encoded
- * file in JS memory.
+ * The finished file stays in OPFS after its download, so it can be
+ * downloaded again, until the next export's {@link open} sweeps it. A
+ * `File` taken from it before then fails to read once it is swept.
  */
 export class OpfsExportWriter implements ExportWriter {
+
+  /** What the name of every file this writer stages starts with. */
+  static readonly FILE_PREFIX = 'export-';
 
   static isSupported(): boolean {
     return typeof navigator !== 'undefined'
@@ -48,7 +50,7 @@ export class OpfsExportWriter implements ExportWriter {
   async open(format: OutputFormat): Promise<void> {
     if (this.filename) throw new Error('writer already opened');
     await this.cleanupStale();
-    const filename = `${OPFS_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${format}`;
+    const filename = `${OpfsExportWriter.FILE_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${format}`;
     await this.send({ type: 'open', id: this.nextId++, filename });
     this.filename = filename;
   }
@@ -65,13 +67,14 @@ export class OpfsExportWriter implements ExportWriter {
     });
   }
 
-  async finalize(): Promise<File | null> {
+  async finalize(): Promise<ExportDelivery> {
     const name = this.filename;
     if (!name) throw new Error('writer not opened');
     await this.send({ type: 'close', id: this.nextId++ });
     const root = await navigator.storage.getDirectory();
     const handle = await root.getFileHandle(name);
-    return handle.getFile();
+    const file = await handle.getFile();
+    return { kind: 'download', file };
   }
 
   async abort(): Promise<void> {
@@ -121,7 +124,7 @@ export class OpfsExportWriter implements ExportWriter {
       const iterable = root as unknown as { entries: () => AsyncIterableIterator<[string, FileSystemHandle]> };
       const removals: Promise<void>[] = [];
       for await (const [name] of iterable.entries()) {
-        if (name.startsWith(OPFS_PREFIX)) {
+        if (name.startsWith(OpfsExportWriter.FILE_PREFIX)) {
           removals.push(root.removeEntry(name).catch(() => undefined));
         }
       }

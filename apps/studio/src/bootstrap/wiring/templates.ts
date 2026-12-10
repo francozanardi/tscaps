@@ -9,6 +9,9 @@ import { LocalFileTemplateLoader } from '@core/templates/infrastructure/LocalFil
 import { BUILTIN_TEMPLATE_ASSETS } from '@core/templates/infrastructure/BuiltinTemplateAssets';
 import { BUILTIN_ASSETS } from '@core/assets/infrastructure/BuiltinAssets';
 import { BuiltinTemplateRepository } from '@core/templates/infrastructure/repositories/BuiltinTemplateRepository';
+import type { TemplateRepository } from '@core/templates/domain/TemplateRepository';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
+import { UnrestrictedTemplateAccessPolicy } from '@core/templates/services/UnrestrictedTemplateAccessPolicy';
 import { TemplateLibraryStore } from '@core/templates/store/TemplateLibraryStore';
 import { ToggleTemplateFavoriteAction } from '@core/templates/actions/ToggleTemplateFavoriteAction';
 import { RecordTemplateUseAction, RECENT_VISIBLE_COUNT } from '@core/templates/actions/RecordTemplateUseAction';
@@ -25,6 +28,7 @@ import { StoredFontStackReader } from '@core/fonts/services/StoredFontStackReade
 import { TemplateSerializer } from '@core/templates/services/TemplateSerializer';
 import { TemplateSoundReader } from '@core/templates/services/TemplateSoundReader';
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
 import { TemplateRecordMigrator } from '@core/templates/services/TemplateRecordMigrator';
 import { BehindActorTemplateConfigSerializer } from '@core/person-segmentation/services/BehindActorTemplateConfigSerializer';
 import { TypographyConfigSerializer } from '@core/sheets/services/TypographyConfigSerializer';
@@ -46,7 +50,9 @@ export type TemplatesModule = Awaited<ReturnType<typeof bootTemplates>>;
  */
 export async function bootTemplates(deps: TemplatesDependencies) {
   const cssAssetReferenceResolver = new CssAssetReferenceResolver(BUILTIN_ASSETS);
-  const repository = await loadBuiltinTemplates(deps.engine, cssAssetReferenceResolver);
+  const builtinRepository = await loadBuiltinTemplates(deps.engine, cssAssetReferenceResolver);
+  const repository: TemplateRepository = builtinRepository;
+  const accessPolicy: TemplateAccessPolicy = new UnrestrictedTemplateAccessPolicy();
   const favoritesRepository = buildFavoritesRepository(deps);
   const usageRepository = new LocalStorageTemplateUsageRepository(deps.localStorageClient);
   const library = new TemplateLibraryStore({
@@ -57,6 +63,7 @@ export async function bootTemplates(deps: TemplatesDependencies) {
   return {
     library,
     repository,
+    accessPolicy,
     cssAssetReferenceResolver,
     serializer: new TemplateSerializer(
       cssAssetReferenceResolver,
@@ -89,6 +96,7 @@ async function loadBuiltinTemplates(
     BUILTIN_TEMPLATE_ASSETS,
     cssAssetReferenceResolver,
     engine.segmentSplitters,
+    engine.derivedTaggers,
     engine.lineSplitters,
     engine.effects,
     engine.svgFilterDefinitionsParser,
@@ -99,6 +107,7 @@ async function loadBuiltinTemplates(
     new CalendarDateParser(),
     new TemplateSoundReader(),
     new ModeMatcherRegistry(new TagConditionParser()),
+    new ApplyTimeRuleRegistry(new TagConditionParser()),
   );
   const templates = await Promise.all(BUILTIN_TEMPLATE_NAMES.map((name) => templateLoader.load(name)));
   return new BuiltinTemplateRepository(templates);

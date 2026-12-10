@@ -23,7 +23,7 @@ class UnreachableValidator implements VideoValidator {
   }
 }
 
-const CANDIDATE: VideoCandidate = { durationSeconds: 30, isSourceReadable: true };
+const CANDIDATE: VideoCandidate = { durationSeconds: 30, isSourceReadable: true, sizeBytes: 1_000_000 };
 
 const ACCEPTED: VideoValidationResult = { state: 'accepted' };
 const UNREADABLE: VideoValidationResult = {

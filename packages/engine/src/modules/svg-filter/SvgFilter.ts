@@ -40,10 +40,19 @@ export class SvgFilter {
   materialize(scope: SvgFilterScope): string {
     return this.source.replace(VAR_REF_RE, (match, name, fallback) => {
       const value = scope.resolve(name);
-      if (value !== undefined) return value;
+      if (value !== undefined) return this.escapeXml(value);
       if (fallback !== undefined) return fallback;
       return match;
     });
+  }
+
+  private escapeXml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   private static scanVariableNames(source: string): ReadonlySet<string> {

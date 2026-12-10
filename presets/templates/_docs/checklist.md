@@ -1,6 +1,6 @@
 # Before you ship
 
-Run through this before opening a PR. Each item links to the reference that explains it.
+Run through this before you ship a template. Each item links to the reference that explains it.
 
 ```bash
 pnpm presets:build

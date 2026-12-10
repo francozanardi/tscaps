@@ -22,7 +22,7 @@ import type { GraphicPlayer } from '@core/graphics/domain/GraphicPlayer';
 import type { GraphicPlayerFactory } from '@core/graphics/domain/GraphicPlayerFactory';
 import type { GraphicStage } from '@core/graphics/domain/GraphicStage';
 import { BuiltinGraphicPresetCatalog } from '@core/graphics/infrastructure/BuiltinGraphicPresetCatalog';
-const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().starter();
+const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().list().find((preset) => preset.id === 'lower-third')!;
 const STARTER_GRAPHIC = LOWER_THIRD_GRAPHIC_PRESET.graphic;
 import { ShotLayerStageBuilder } from '@core/shots/services/ShotLayerStageBuilder';
 import { ShotFollowCameraWriter } from '@core/shots/services/ShotFollowCameraWriter';
@@ -119,7 +119,7 @@ function contributorReading(
     new ShotTransitionLayerBuilder(new ShotTransitionCuts()),
     STAGES,
     gifs,
-    new ShotGraphicFootageBuilder(players, new ShotGraphicStageBuilder(new ShotLayerBoxShape()), new GraphicMessageLog(), { record: () => undefined }, { record: () => undefined }),
+    new ShotGraphicFootageBuilder(players, { open: async () => ({ assets: {}, messages: [], close: () => undefined }) }, new ShotGraphicStageBuilder(new ShotLayerBoxShape()), new GraphicMessageLog(), { record: () => undefined }, { record: () => undefined }),
     FOLLOWS,
   );
 }
@@ -178,7 +178,7 @@ describe('ShotLayerExportContributor', () => {
       new ShotTransitionLayerBuilder(new ShotTransitionCuts()),
       STAGES,
       new NamedGifPlaybackProbe(),
-      new ShotGraphicFootageBuilder(new RecordingGraphicPlayers(), new ShotGraphicStageBuilder(new ShotLayerBoxShape()), new GraphicMessageLog(), { record: () => undefined }, { record: () => undefined }),
+      new ShotGraphicFootageBuilder(new RecordingGraphicPlayers(), { open: async () => ({ assets: {}, messages: [], close: () => undefined }) }, new ShotGraphicStageBuilder(new ShotLayerBoxShape()), new GraphicMessageLog(), { record: () => undefined }, { record: () => undefined }),
       FOLLOWS,
     );
     const shots = ShotPartition.fromSnapshot({ maxShotSec: 6, shots: [{ id: 'a', startSec: 0, layers: [layer('beach')] }] });

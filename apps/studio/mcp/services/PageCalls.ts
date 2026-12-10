@@ -24,9 +24,9 @@ export class PageCalls {
     return this.callForJob(method, params, timeoutMs);
   }
 
-  /** Calls `method` as the work of a job, whatever else runs. */
-  async callForJob(method: string, params: unknown = {}, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<unknown> {
+  /** Calls `method` as the work of a job, whatever else runs; the steps the page says it is at go to `onStep`. */
+  async callForJob(method: string, params: unknown = {}, timeoutMs: number = DEFAULT_TIMEOUT_MS, onStep?: (step: string) => void): Promise<unknown> {
     const page = await this.session.page();
-    return page.call(method, params, timeoutMs);
+    return page.call(method, params, timeoutMs, onStep);
   }
 }

@@ -1,4 +1,6 @@
 import { GraphicFrameFailedError } from '@core/graphics/domain/errors/GraphicFrameFailedError';
+import type { GraphicAsset } from '@core/graphics/domain/GraphicAsset';
+import type { GraphicAssets } from '@core/graphics/domain/GraphicAssets';
 import type { GraphicMessage } from '@core/graphics/domain/GraphicMessage';
 import type { GraphicTextLayout } from '@core/graphics/domain/GraphicTextLayout';
 import type { GraphicMoment } from '@core/graphics/domain/GraphicMoment';
@@ -6,9 +8,22 @@ import type { GraphicPlayer } from '@core/graphics/domain/GraphicPlayer';
 import type { GraphicStage } from '@core/graphics/domain/GraphicStage';
 import type { GraphicPictureSize } from '@core/graphics/infrastructure/sandbox/GraphicPictureSize';
 
+/** When a clip plays, as the graphic's code declared it: from a second of the graphic's time, held or looped at its end. */
+interface ClipPlay {
+  readonly name: string;
+  readonly fromSec: number;
+  readonly loop: boolean;
+}
+
+/** Each playing clip's frame for one time, by name, and what posting them hands over. */
+interface ClipFrames {
+  readonly frames: Readonly<Record<string, VideoFrame | ImageBitmap | null>>;
+  readonly transfer: ReadonlyArray<VideoFrame | ImageBitmap>;
+}
+
 /** What the frame answers on its port. */
 type FrameAnswer =
-  | { readonly type: 'ready'; readonly moments: ReadonlyArray<GraphicMoment> }
+  | { readonly type: 'ready'; readonly moments: ReadonlyArray<GraphicMoment>; readonly clips?: ReadonlyArray<ClipPlay> }
   | { readonly type: 'frame'; readonly id: number; readonly bitmap?: ImageBitmap; readonly svg?: string; readonly usesClock: boolean; readonly text?: GraphicTextLayout }
   | { readonly type: 'failed'; readonly id: number; readonly message: string }
   | { readonly type: 'message'; readonly level: GraphicMessage['level']; readonly text: string };
@@ -43,6 +58,12 @@ const HIDDEN_FRAME_STYLE = 'position:fixed;left:0;top:0;border:0;opacity:0;point
  * Sized to the graphic's box and kept off screen in `container`. Its
  * pictures hold `picture`'s pixels: the box's, or fewer, the page laid
  * out in its box all the same.
+ *
+ * `assets` are handed in, copied, each time the page loads, before the
+ * graphic's code runs: on opening, and again whenever it plays from its
+ * start. The caller's stay theirs and untouched. A clip is handed in a
+ * frame at a time instead: each frame asked brings the frame of each clip
+ * the code declared playing, read from the clip as the time comes.
  */
 export class SandboxedGraphicPlayer implements GraphicPlayer {
   private readonly frame: HTMLIFrameElement;
@@ -57,6 +78,7 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
   private readonly drawn: OffscreenCanvas;
   private drawnSvg: string | null = null;
   private declaredMoments: ReadonlyArray<GraphicMoment> = [];
+  private clipPlays: ReadonlyArray<ClipPlay> = [];
   private lastText: GraphicTextLayout | null = null;
 
   constructor(
@@ -64,6 +86,7 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
     private readonly page: string,
     private readonly stage: GraphicStage,
     private readonly picture: GraphicPictureSize,
+    private readonly assets: GraphicAssets,
     private readonly onMessage: (message: GraphicMessage) => void,
   ) {
     this.frame = container.ownerDocument.createElement('iframe');
@@ -93,7 +116,8 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
     const channel = new MessageChannel();
     const ready = this.readyOn(channel.port1);
     this.port = channel.port1;
-    this.frame.contentWindow?.postMessage({ type: 'tscaps-graphic-connect' }, '*', [channel.port2]);
+    // Posted, not transferred: the page gets copies, and the next load finds the caller's still whole.
+    this.frame.contentWindow?.postMessage({ type: 'tscaps-graphic-connect', assets: this.postedAssets() }, '*', [channel.port2]);
     await ready;
   }
 
@@ -134,9 +158,14 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
     return bitmap;
   }
 
-  private request(frame: number): Promise<ImageBitmap> {
+  private async request(frame: number): Promise<ImageBitmap> {
+    if (this.port === null) throw new GraphicFrameFailedError({ cause: new Error('The graphic is not loaded') });
+    const clips = await this.clipFramesAt(frame / this.stage.fps);
     const port = this.port;
-    if (port === null) return Promise.reject(new GraphicFrameFailedError({ cause: new Error('The graphic is not loaded') }));
+    if (port === null) {
+      for (const clipFrame of clips.transfer) clipFrame.close();
+      throw new GraphicFrameFailedError({ cause: new Error('The graphic is not loaded') });
+    }
     const id = this.nextRequestId++;
     return new Promise<ImageBitmap>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -147,8 +176,44 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
         resolve: (bitmap) => { clearTimeout(timeout); resolve(bitmap); },
         reject: (error) => { clearTimeout(timeout); reject(error); },
       });
-      port.postMessage({ type: 'frame', id, frame });
+      port.postMessage({ type: 'frame', id, frame, clips: clips.frames }, [...clips.transfer]);
     });
+  }
+
+  /** What the page is posted of `assets`: a clip as its name only, its frames following one by one. */
+  private postedAssets(): Record<string, GraphicAsset | { readonly kind: 'clip' }> {
+    return Object.fromEntries(Object.entries(this.assets).map(([name, asset]) => [name, asset.kind === 'clip' ? { kind: 'clip' } : asset]));
+  }
+
+  /** Each clip the code declared, at `sec` of the graphic's time: null before it starts. Rejects when a clip cannot give its frame. */
+  private async clipFramesAt(sec: number): Promise<ClipFrames> {
+    const frames: Record<string, VideoFrame | ImageBitmap | null> = {};
+    const transfer: Array<VideoFrame | ImageBitmap> = [];
+    for (const play of this.clipPlays) {
+      const asset = this.assets[play.name];
+      if (asset?.kind !== 'clip') continue;
+      const clipSec = this.clipTimeOf(play, asset.clip.durationSec, sec);
+      if (clipSec === null) {
+        frames[play.name] = null;
+        continue;
+      }
+      try {
+        const clipFrame = await asset.clip.frameAt(clipSec);
+        frames[play.name] = clipFrame;
+        transfer.push(clipFrame);
+      } catch (error) {
+        for (const clipFrame of transfer) clipFrame.close();
+        throw new GraphicFrameFailedError({ cause: error });
+      }
+    }
+    return { frames, transfer };
+  }
+
+  /** Where in the clip the graphic's `sec` falls: null before it starts; past its end, its end, or around again if it loops. */
+  private clipTimeOf(play: ClipPlay, durationSec: number, sec: number): number | null {
+    const intoClipSec = sec - play.fromSec;
+    if (intoClipSec < 0) return null;
+    return play.loop && durationSec > 0 ? intoClipSec % durationSec : intoClipSec;
   }
 
   /** The picture of the page as `svg` shows it: drawn afresh where `svg` is not what the picture held was drawn from. */
@@ -180,6 +245,7 @@ export class SandboxedGraphicPlayer implements GraphicPlayer {
         if (event.data.type === 'ready') {
           clearTimeout(timeout);
           this.declaredMoments = event.data.moments;
+          this.clipPlays = event.data.clips ?? [];
           resolve();
           return;
         }

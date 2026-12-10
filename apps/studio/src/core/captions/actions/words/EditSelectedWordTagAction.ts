@@ -49,12 +49,16 @@ export class EditSelectedWordTagAction {
     }
     if (changedCount === 0) return;
 
-    const document = this.deriver.reapplyEffects(
+    const withEffects = this.deriver.reapplyEffects(
       edited,
       snapshot.sheets,
       snapshot.video.duration,
       snapshot.decorationOverrides,
     );
+    const geometry = snapshot.frameLayout
+      ? { videoWidth: snapshot.frameLayout.width, videoHeight: snapshot.frameLayout.height }
+      : null;
+    const document = this.deriver.retag(withEffects, snapshot.sheets, geometry);
     this.store.commit('Change word tags', `selected-word-tag:${args.tagName}`);
     this.store.patch({ document });
     if ((TEMPLATE_TAG_NAMES as readonly string[]).includes(args.tagName)) this.refresh.execute();

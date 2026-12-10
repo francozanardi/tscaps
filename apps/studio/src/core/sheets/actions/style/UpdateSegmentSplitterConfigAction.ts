@@ -1,12 +1,13 @@
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { EditorStore } from '@core/editor/store/EditorStore';
 import type { SegmentSplitterConfig } from '@core/segment-splitter/domain/SegmentSplitterConfig';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
 
 /**
  * Updates one entry in the active Sheet's segment-splitter pipeline,
- * identified by its `type`, and triggers a re-derivation. The pipeline
+ * identified by its `type`, and lays the captions out again, running
+ * the apply-time rules of every sheet it changed afresh. The pipeline
  * is the body's, or with `modeTag` the one of the template's mode whose
  * words carry that tag; a tag the template designs no mode for changes
  * nothing. The entry's
@@ -18,7 +19,7 @@ import type { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
 export class UpdateSegmentSplitterConfigAction {
   constructor(
     private readonly store: EditorStore,
-    private readonly refresh: RefreshDocumentAction,
+    private readonly layOut: RunApplyTimeRulesAction,
     private readonly linkedSheetsSync: LinkedSheetsSync,
   ) {}
 
@@ -28,8 +29,9 @@ export class UpdateSegmentSplitterConfigAction {
     const updated = modeTag === null ? this.withBodyPatched(active, type, patch) : this.withModePatched(active, modeTag, type, patch);
     if (!updated) return;
     this.store.commit('Change caption layout', `segmentSplitter:${active.id}:${modeTag ?? 'body'}:${type}:${Object.keys(patch).join(',')}`);
-    this.store.patch({ sheets: this.linkedSheetsSync.applyStyleEdit(updated, this.store.snapshot().sheets) });
-    this.refresh.execute();
+    const before = this.store.snapshot().sheets;
+    this.store.patch({ sheets: this.linkedSheetsSync.applyStyleEdit(updated, before) });
+    this.layOut.executeForSheetsChangedSince(this.store, before);
   }
 
   private withBodyPatched(sheet: Sheet, type: SegmentSplitterConfig['type'], patch: Partial<SegmentSplitterConfig>): Sheet {

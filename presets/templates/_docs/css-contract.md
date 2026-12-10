@@ -73,15 +73,16 @@ Assigned once after splitting, naming a position in the text:
 - `first-word-in-line`, `last-word-in-line`
 - `first-word-in-segment`, `last-word-in-segment`
 - `first-word-in-section`, `last-word-in-section`
+- `isolated-word`, on the word picked by a template's `isolated-word` derived tagger (`IsolatedWordTagger`)
 - `first-line-in-segment`, `last-line-in-segment`
-- `isolated-line`, on the line the `isolated-word` splitter lifts a word onto. Kept while the
-  line holds that one word: an edit that adds a second drops it
+- `isolated-line`, derived statelessly by `StructureTagger` on any single-word line whose sole word
+  carries `isolated-word`. Drops automatically whenever another word shares the line or no word qualifies
 - `first-line-in-section`, `last-line-in-section`
 - `first-segment-in-section`, `last-segment-in-section`
 - `first-segment-in-document`, `last-segment-in-document`
-- `opens-with-isolated-line`, on a caption whose first line is the one the `isolated-word`
-  splitter lifted, so the rest of it sits below that line. Usable in a `behindActor.tagCondition`
-- `closes-with-isolated-line`, the same for a caption whose last line is the lifted one
+- `opens-with-isolated-line`, on a multi-line caption whose first line carries `isolated-line`, so the
+  rest of it sits below that line. Usable in a `behindActor.tagCondition`
+- `closes-with-isolated-line`, the same for a multi-line caption whose last line carries `isolated-line`
 
 Use them when the styling is genuinely about that position, such as giving the opening word of
 a line its own typography. For the two ends of a *painted* line box, use `:first-child` /
@@ -132,6 +133,8 @@ element's position and size without randomness. No `on-` prefix: they are not ev
 | `--word-index` | `.word` | the word's 0-based position within its line |
 | `--word-count` | `.segment` and `.line` | number of words in each; the nearest ancestor wins for a `.word` reading it |
 | `--word-char-count` | `.word` | code-point length of the word's display text; a surrogate-paired emoji counts as 1 |
+| `--word-width-em` | `.word` | the word's **measured** width as a multiple of its font size, before any transform, as `--line-width-em` is the line's. Only emitted when the stylesheet reads it |
+| `--word-offset-em` | `.word` | how far the word's box starts from the start of its line's box, as a multiple of the word's font size, before any transform. With `--line-width-em` it lets each word paint its own stretch of one background spanning the line: `background-size: calc(var(--line-width-em) * 1em) 100%; background-position: calc(var(--word-offset-em) * -1em) 0`. Only emitted when the stylesheet reads it |
 | `--last-word-char-count` | `.segment` and `.line` | length of the closing word, without traversing to it |
 
 CSS cannot branch on a variable's value, but `calc(min(1, max(0, …)))` over one gives a

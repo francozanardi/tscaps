@@ -41,7 +41,7 @@ export class AssignSegmentSheetAction {
 
     const withEffects = this.deriver.reapplyEffects(reflowed, sheets, video.duration, decorationOverrides);
     this.store.commit('Move scene to sheet');
-    this.store.patch({ document: this.deriver.retag(withEffects) });
+    this.store.patch({ document: this.deriver.retag(withEffects, sheets, ctx) });
   }
 
   /**

@@ -46,7 +46,7 @@ function setup() {
   const telemetry = new RecordingShotTelemetry();
   const action = new SetShotTransitionAction(store, materializer, SUGGESTIONS, new AudioClipDefaults(), telemetry.edits);
   const shotIds = materializer.materializeFrom(store.snapshot()).list().map((shot) => shot.id);
-  return { store, action, telemetry, first: shotIds[0]!, second: shotIds[1]! };
+  return { store, action, telemetry, shotIds, first: shotIds[0]!, second: shotIds[1]! };
 }
 
 describe('setting a transition into a shot', () => {
@@ -182,9 +182,71 @@ describe('reporting a transition picked', () => {
     action.execute(second, null, false);
 
     expect(telemetry.propertiesOf('shot_transition_set')).toEqual([
-      { kind: 'whip', previous_kind: 'cut', with_sound: true },
-      { kind: 'glitch', previous_kind: 'whip', with_sound: false },
-      { kind: 'cut', previous_kind: 'glitch', with_sound: false },
+      { kind: 'whip', previous_kind: 'cut', with_sound: true, origin: 'shot', shot_count: 1 },
+      { kind: 'glitch', previous_kind: 'whip', with_sound: false, origin: 'shot', shot_count: 1 },
+      { kind: 'cut', previous_kind: 'glitch', with_sound: false, origin: 'shot', shot_count: 1 },
+    ]);
+  });
+});
+
+describe('setting the transition into several shots at once', () => {
+  const transitionOf = (store: EditorStore, shotId: string) =>
+    store.snapshot().shots.list().find((shot) => shot.id === shotId)?.transition ?? null;
+
+  it('sets every cut but the first shot\'s, each with its suggested sound, in one undo step', () => {
+    const { store, action, shotIds } = setup();
+    const [first, second, third] = shotIds as [string, string, string];
+
+    action.executeOn([first, second, third], { kind: 'whip', durationSec: 0.5 });
+
+    expect(transitionOf(store, first)).toBeNull();
+    expect([transitionOf(store, second), transitionOf(store, third)]).toEqual([
+      { kind: 'whip', durationSec: 0.5 }, { kind: 'whip', durationSec: 0.5 },
+    ]);
+    expect(SUGGESTIONS.clipIn(store.snapshot().audio, second, 'whip')).not.toBeNull();
+    expect(SUGGESTIONS.clipIn(store.snapshot().audio, third, 'whip')).not.toBeNull();
+    store.undo();
+    expect([transitionOf(store, second), transitionOf(store, third)]).toEqual([null, null]);
+    expect(store.snapshot().audio.clips()).toEqual([]);
+  });
+
+  it('keeps a sound taken off one cut off, and a drag of the length is one step', () => {
+    const { store, action, shotIds } = setup();
+    const [, second, third] = shotIds as [string, string, string];
+    action.executeOn([second, third], { kind: 'whip', durationSec: 0.5 });
+    const taken = SUGGESTIONS.clipIn(store.snapshot().audio, third, 'whip')!;
+    store.patch({ audio: store.snapshot().audio.withoutClips([taken.id]) });
+
+    action.executeOn([second, third], { kind: 'whip', durationSec: 0.7 });
+    action.executeOn([second, third], { kind: 'whip', durationSec: 0.9 });
+
+    expect(SUGGESTIONS.clipIn(store.snapshot().audio, second, 'whip')).not.toBeNull();
+    expect(SUGGESTIONS.clipIn(store.snapshot().audio, third, 'whip')).toBeNull();
+    store.undo();
+    expect(transitionOf(store, second)).toEqual({ kind: 'whip', durationSec: 0.5 });
+  });
+
+  it('takes every cut back to a plain one, with its sounds', () => {
+    const { store, action, shotIds } = setup();
+    const [, second, third] = shotIds as [string, string, string];
+    action.executeOn([second, third], { kind: 'whip', durationSec: 0.5 });
+
+    action.executeOn([second, third], null);
+
+    expect([transitionOf(store, second), transitionOf(store, third)]).toEqual([null, null]);
+    expect(store.snapshot().audio.clips()).toEqual([]);
+  });
+
+  it('reports one pick, on how many cuts, and what they had', () => {
+    const { action, telemetry, shotIds } = setup();
+    const [first, second, third] = shotIds as [string, string, string];
+    action.execute(second, { kind: 'glitch', durationSec: 0.4 }, false);
+
+    action.executeOn([first, second, third], { kind: 'whip', durationSec: 0.5 });
+    action.executeOn([second, third], { kind: 'whip', durationSec: 0.8 });
+
+    expect(telemetry.propertiesOf('shot_transition_set').slice(1)).toEqual([
+      { kind: 'whip', previous_kind: 'mixed', with_sound: true, origin: 'selection', shot_count: 2 },
     ]);
   });
 });

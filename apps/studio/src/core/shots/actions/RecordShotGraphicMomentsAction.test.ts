@@ -17,7 +17,7 @@ const GRAPHIC: Graphic = {
   fields: [{ id: 'name', label: 'Name', kind: 'text', defaultValue: 'Your name' }],
   params: {},
   aspectRatio: 3,
-  moments: [], presetId: null, hidesCaptions: false,
+  moments: [], presetId: null, hidesCaptions: false, assets: {},
 };
 
 function setUp() {

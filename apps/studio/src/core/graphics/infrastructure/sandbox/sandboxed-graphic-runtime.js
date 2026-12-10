@@ -8,8 +8,16 @@
  * asked any time in any order.
  *
  * It runs the graphic's code, held as text in the page, once the frame's
- * viewport measures the graphic's box and the fonts the page declares have
- * loaded, and says it is ready only after.
+ * viewport measures the graphic's box, the fonts the page declares have
+ * loaded and the editor has handed in the graphic's files, and says it is
+ * ready only after.
+ *
+ * The files come with the editor's first message, `{ type: 'tscaps-graphic-connect', assets }`, by name: a
+ * `picture` (an `ImageBitmap`), `json` (its text, parsed here), `text`, `bytes` (an `ArrayBuffer`), a `script`
+ * (its text) or a `clip` (nothing yet). The code finds each but the scripts under its name in `tscaps.assets`; the
+ * scripts run before it, in the order handed in. A clip plays from the second the code declares as it first runs,
+ * `tscaps.clip(name, { from, loop })`; each frame asked then carries the clip's frame of that time
+ * (`{ type: 'frame', id, frame, clips: { name: frame or null } }`), found under its name until the next.
  *
  * It answers on the port the editor hands it: `{ type: 'frame', id, frame }` is drawn and sent back, as an
  * `ImageBitmap` of the picture's pixels (the box's size, or fewer where the editor asked for a smaller
@@ -20,8 +28,8 @@
  * text the page showed (`{ text, px }`, or null) and the texts it showed cut by the box or by an element that clips
  * them (`cut`).
  * What the graphic logs or throws goes back as `{ type: 'message', level, text }`.
- * Once its code has run it says `{ type: 'ready', moments }`: the moments the code declared with
- * `tscaps.moment(id, sec, label)`, each `{ id, label, sec }`.
+ * Once its code has run it says `{ type: 'ready', moments, clips }`: the moments the code declared with
+ * `tscaps.moment(id, sec, label)`, each `{ id, label, sec }`, and when its clips play, each `{ name, fromSec, loop }`.
  *
  * Read by `SandboxedGraphicPage` as text and written into the frame; never imported.
  */
@@ -156,6 +164,54 @@
     now = frame * frameMs;
   };
 
+  // --- The files handed in -------------------------------------------------------------------------------
+
+  let assetsHandedIn = null;
+  const assetsArrived = new Promise((resolve) => { assetsHandedIn = resolve; });
+  let handedPictures = false;
+  // Each clip's frame for the time being drawn, as the editor handed it with the frame asked.
+  const clipFrames = new Map();
+
+  // What the code finds in `tscaps.assets`, and the scripts to run ahead of it. A file that cannot be read is
+  // left out and said, so the code meets a missing name rather than the page failing to open.
+  const takeAssets = (handed) => {
+    const found = {};
+    const scripts = [];
+    for (const [name, asset] of Object.entries(handed ?? {})) {
+      try {
+        switch (asset?.kind) {
+          case 'picture': found[name] = asset.picture; handedPictures = true; break;
+          case 'json': found[name] = JSON.parse(asset.text); break;
+          case 'text': found[name] = asset.text; break;
+          case 'bytes': found[name] = asset.bytes; break;
+          case 'script': scripts.push(asset.text); break;
+          case 'clip':
+            clipFrames.set(name, null);
+            Object.defineProperty(found, name, { enumerable: true, get: () => clipFrames.get(name) ?? null });
+            handedPictures = true;
+            break;
+          default: say('warn', [`The file '${name}' is of a kind the graphic cannot be handed; it was left out.`]);
+        }
+      } catch (error) {
+        say('error', [`The file '${name}' could not be read:`, error]);
+      }
+    }
+    window.tscaps.assets = Object.freeze(found);
+    return scripts;
+  };
+
+  // The frame just asked for brings each playing clip's frame of its time; the last ones are done with.
+  const takeClipFrames = (handed) => {
+    for (const [name, frame] of Object.entries(handed ?? {})) {
+      if (!clipFrames.has(name)) {
+        frame?.close();
+        continue;
+      }
+      clipFrames.get(name)?.close();
+      clipFrames.set(name, frame);
+    }
+  };
+
   // --- Drawing a frame ------------------------------------------------------------------------------------
 
   const settle = () => new Promise((resolve) => {
@@ -288,7 +344,17 @@
     const text = measureText();
     const canvas = loneCanvas();
     if (canvas !== null) return { bitmap: await createImageBitmap(canvas, { resizeWidth: config.pictureWidthPx, resizeHeight: config.pictureHeightPx }), text };
+    warnOfPicturesInPage();
     return { svg: snapshot(), text };
+  };
+
+  // A page that is not one canvas is drawn as an image of its HTML, every canvas in it written in as a PNG, each
+  // frame: a picture handed in costs a hundred times more drawn that way.
+  let warnedOfPicturesInPage = false;
+  const warnOfPicturesInPage = () => {
+    if (!handedPictures || warnedOfPicturesInPage) return;
+    warnedOfPicturesInPage = true;
+    say('warn', ['This graphic is handed pictures or clips but is not one canvas filling its body, so each frame is drawn as an image of its HTML, which is slow with large pictures. Draw everything, text included, on one canvas.']);
   };
 
   // --- Talking to the editor ------------------------------------------------------------------------------
@@ -298,6 +364,7 @@
     if (request?.type !== 'frame') return;
     queue = queue.then(async () => {
       try {
+        takeClipFrames(request.clips);
         const picture = await draw(request.frame);
         port.postMessage({ type: 'frame', id: request.id, ...picture, usesClock }, picture.bitmap ? [picture.bitmap] : []);
       } catch (error) {
@@ -329,13 +396,19 @@
     };
     look();
   });
-  const runCode = () => {
+  // Run as the page's own inline scripts, the only scripts its policy lets run, each appended in turn so each
+  // has run before the next starts.
+  const runScript = (text) => {
+    const script = document.createElement('script');
+    script.textContent = text;
+    document.body.append(script);
+  };
+  const runCode = (scripts) => {
+    for (const script of scripts) runScript(script);
     const held = document.getElementById('tscaps-graphic-code');
     if (held === null) return;
-    const script = document.createElement('script');
-    script.textContent = held.textContent;
     held.remove();
-    document.body.append(script);
+    runScript(held.textContent);
   };
   const parsed = document.readyState === 'loading'
     ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', () => resolve(), { once: true }))
@@ -343,7 +416,7 @@
   // Every face the page declares is loaded before the code runs, so a measurement it takes, or a canvas it
   // draws text on, sees the font and not the fallback. They are the fonts the editor handed it, held inline.
   const fontsLoaded = () => Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined)));
-  const codeRan = parsed.then(untilViewportIsTheBox).then(fontsLoaded).then(runCode);
+  const codeRan = parsed.then(untilViewportIsTheBox).then(fontsLoaded).then(() => assetsArrived).then(runCode);
 
   // --- Moments -------------------------------------------------------------------------------------------
 
@@ -351,9 +424,10 @@
   // runs, so the editor knows them without playing the graphic through.
   const MOMENT_ID = /^[A-Za-z0-9_-]{1,40}$/;
   const moments = new Map();
-  let momentsSent = false;
+  // Moments and clips are declared while the code first runs; the editor learns them once, with `ready`.
+  let firstRunOver = false;
   const moment = (id, sec, label) => {
-    if (momentsSent) {
+    if (firstRunOver) {
       say('warn', [`tscaps.moment('${id}') was called after the graphic started; declare moments when the code first runs.`]);
       return;
     }
@@ -368,15 +442,38 @@
     moments.set(id, { id, label: typeof label === 'string' && label.trim() !== '' ? label.trim() : id, sec });
   };
 
+  // --- Clips ---------------------------------------------------------------------------------------------
+
+  // When each clip plays: from a second of the graphic's own time, its frames following that clock, its last frame
+  // held once it ends unless it loops.
+  const clipSchedule = new Map();
+  const clip = (name, options) => {
+    if (firstRunOver) {
+      say('warn', [`tscaps.clip('${name}') was called after the graphic started; declare clips when the code first runs.`]);
+      return;
+    }
+    if (!clipFrames.has(name)) {
+      say('warn', [`tscaps.clip('${name}'): no clip is handed in under that name.`]);
+      return;
+    }
+    const fromSec = options?.from ?? 0;
+    if (typeof fromSec !== 'number' || !Number.isFinite(fromSec) || fromSec < 0) {
+      say('warn', [`tscaps.clip('${name}'): give the second it starts, such as tscaps.clip('${name}', { from: 2 }).`]);
+      return;
+    }
+    clipSchedule.set(name, { name, fromSec, loop: options?.loop === true });
+  };
+
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.data?.type !== 'tscaps-graphic-connect' || port !== null) return;
     port = event.ports[0];
     port.onmessage = (message) => answer(message.data);
+    assetsHandedIn(takeAssets(event.data.assets));
     for (const message of pending.splice(0)) port.postMessage(message);
     Promise.all([codeRan, document.fonts.ready]).then(() => {
       holdAnimations();
-      momentsSent = true;
-      port.postMessage({ type: 'ready', moments: [...moments.values()] });
+      firstRunOver = true;
+      port.postMessage({ type: 'ready', moments: [...moments.values()], clips: [...clipSchedule.values()] });
     });
   });
 
@@ -393,5 +490,7 @@
     height,
     render: null,
     moment,
+    clip,
+    assets: Object.freeze({}),
   };
 })();

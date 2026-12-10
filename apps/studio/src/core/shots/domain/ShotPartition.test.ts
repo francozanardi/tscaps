@@ -1,7 +1,7 @@
 import type { ShotFileLayer } from '@core/shots/domain/ShotLayer';
 import { describe, expect, it } from 'vitest';
 import { BuiltinGraphicPresetCatalog } from '@core/graphics/infrastructure/BuiltinGraphicPresetCatalog';
-const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().starter();
+const LOWER_THIRD_GRAPHIC_PRESET = new BuiltinGraphicPresetCatalog().list().find((preset) => preset.id === 'lower-third')!;
 const STARTER_GRAPHIC = LOWER_THIRD_GRAPHIC_PRESET.graphic;
 import { PICTURE_LAYER_PLACEMENT } from '@core/shots/domain/PictureLayerPlacement';
 import type { ShotLayer } from '@core/shots/domain/ShotLayer';
@@ -311,7 +311,6 @@ describe('ShotPartition', () => {
 
       expect(shotsOf(partition, 'logo')).toEqual([FIRST, SECOND, THIRD]);
       expect(partition.list()[0]!.layers.map((layer) => layer.id)).toEqual(['opening', 'logo']);
-      expect(partition.wholeVideoLayers().map((layer) => layer.id)).toEqual(['logo']);
       expect(partition.showsOverWholeVideo('opening')).toBe(false);
       expect(partition.withLayerOverWholeVideo('logo')).toBe(partition);
       expect(partition.splitAt(11, 'tail').showsOverWholeVideo('logo')).toBe(true);
@@ -496,6 +495,13 @@ describe('ShotPartition', () => {
               { id: 'with space', label: 'Bad id', sec: 1 },
               { id: 'early', label: 'Before it', sec: -1 },
             ],
+            assets: {
+              photo: { mediaId: 'photo-file', kind: 'picture' },
+              'with space': { mediaId: 'other-file', kind: 'picture' },
+              unnamed: { kind: 'clip' },
+              odd: { mediaId: 'odd-file', kind: 'movie' },
+              take: { mediaId: 'take-file', kind: 'clip' },
+            },
           } },
         ] as unknown as ShotLayer[] }],
       });
@@ -509,7 +515,21 @@ describe('ShotPartition', () => {
         moments: [{ id: 'press', label: 'press', sec: 1.3 }, { id: 'like', label: 'Liked', sec: 2 }],
         presetId: null,
         hidesCaptions: false,
+        assets: { photo: { mediaId: 'photo-file', kind: 'picture' }, take: { mediaId: 'take-file', kind: 'clip' } },
       } });
+    });
+
+    it('counts the files its graphics are handed as in use, and loses only the file when one goes', () => {
+      const handed = { id: 'scene', graphic: { ...STARTER_GRAPHIC, assets: {
+        hand: { mediaId: 'hand-file', kind: 'picture' as const },
+        take: { mediaId: 'take-file', kind: 'clip' as const },
+      } } };
+      const partition = ShotPartition.fromSnapshot({ maxShotSec: 6, shots: [{ id: 'a', startSec: 0, layers: [handed, layerOf('logo')] }] });
+
+      expect(partition.mediaIdsInUse()).toEqual(new Set(['hand-file', 'take-file', 'logo']));
+      const withoutHand = partition.withoutMedia('hand-file');
+      expect(withoutHand.findLayer('scene')).toEqual({ ...handed, graphic: { ...handed.graphic, assets: { take: { mediaId: 'take-file', kind: 'clip' } } } });
+      expect(withoutHand.mediaIdsInUse()).toEqual(new Set(['take-file', 'logo']));
     });
   });
 

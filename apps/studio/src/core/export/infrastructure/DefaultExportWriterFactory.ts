@@ -1,8 +1,6 @@
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
 import type { ExportWriterFactory } from '@core/export/domain/ExportWriterFactory';
-import type { UserAgentInspector } from '@shared/browser';
 import type { WorkerErrorMonitor } from '@core/_shared/workers/WorkerErrorMonitor';
-import { FilePickerExportWriter } from '@core/export/infrastructure/FilePickerExportWriter';
 import { OpfsExportWriter } from '@core/export/infrastructure/OpfsExportWriter';
 import { MemoryExportWriter } from '@core/export/infrastructure/MemoryExportWriter';
 
@@ -13,36 +11,25 @@ import { MemoryExportWriter } from '@core/export/infrastructure/MemoryExportWrit
  * writer's constructor side effects (worker spawn, file handles) never
  * fire on environments that would not have used it anyway.
  *
- * Preference order: a streaming file picker (desktop Chromium), then
- * OPFS + `<a download>` (mobile Chromium, Firefox, Safari), then an
- * in-memory buffer (always available).
- *
- * Mobile is steered away from the file picker even when supported: on
- * Android, `showSaveFilePicker` launches a system intent that
- * backgrounds the tab, and the OOM killer routinely terminates
- * memory-pressured tabs while that intent is in front. The OPFS path
- * keeps the tab in the foreground and downloads the finished file via
- * an anchor.
+ * Preference order: OPFS, which keeps the encoded file on disk until it
+ * is handed to a download, then an in-memory buffer (always available,
+ * and holding the whole file in the heap).
  */
 export class DefaultExportWriterFactory implements ExportWriterFactory {
 
-  constructor(
-    private readonly userAgentInspector: UserAgentInspector,
-    private readonly workerErrorMonitor: WorkerErrorMonitor,
-  ) {}
+  constructor(private readonly workerErrorMonitor: WorkerErrorMonitor) {}
 
   create(): ExportWriter {
-    if (!this.userAgentInspector.isMobile() && FilePickerExportWriter.isSupported()) {
-      return new FilePickerExportWriter();
-    }
-    if (OpfsExportWriter.isSupported()) {
-      const worker = new Worker(
-        new URL('../../_shared/opfs/opfsWriterWorker.ts', import.meta.url),
-        { type: 'module' },
-      );
-      this.workerErrorMonitor.monitor(worker, 'opfs-writer-worker');
-      return new OpfsExportWriter(worker);
-    }
+    if (OpfsExportWriter.isSupported()) return this.createOpfsWriter();
     return new MemoryExportWriter();
+  }
+
+  private createOpfsWriter(): OpfsExportWriter {
+    const worker = new Worker(
+      new URL('../../_shared/opfs/opfsWriterWorker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    this.workerErrorMonitor.monitor(worker, 'opfs-writer-worker');
+    return new OpfsExportWriter(worker);
   }
 }

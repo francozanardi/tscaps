@@ -18,9 +18,11 @@ import {
 import type { PlaybackTimeSource } from '@core/preview/domain/PlaybackTimeSource';
 import type { PreviewFootage } from '@core/preview/domain/PreviewFootage';
 import type { PreviewFootageLayer } from '@core/preview/domain/PreviewFootageLayer';
+import type { PreviewShownFrame } from '@core/preview/domain/PreviewShownFrame';
 import type { PreviewShownPicture } from '@core/preview/domain/PreviewShownPicture';
 import type { PreviewSourceLoader } from '@core/preview/domain/PreviewSourceLoader';
 import type { PreviewResolutionCap } from '@core/preview/services/PreviewResolutionCap';
+import type { ShownPictureMoment } from '@core/preview/services/ShownPictureMoment';
 import type { FootagePlayer } from '@core/preview/infrastructure/footage/FootagePlayer';
 import { BackdropFootagePlayer } from '@core/preview/infrastructure/footage/BackdropFootagePlayer';
 import { AnimatedFootagePlayer } from '@core/preview/infrastructure/footage/AnimatedFootagePlayer';
@@ -62,7 +64,11 @@ interface FrameSize {
  * last picture until the new one draws its first, so editing what draws
  * it never blinks it out.
  * Each composition asks the footage how every layer on screen is drawn
- * at that moment. Where backdrop layers draw the picture again, the
+ * at the moment of the host's frame it draws over ({@link ShownPictureMoment}),
+ * and composes again as soon as the host shows another frame, so a
+ * frame is never drawn as the frame before or after it would be. While
+ * playing, an animation frame whose moment was already drawn is not
+ * drawn again. Where backdrop layers draw the picture again, the
  * picture beneath the first of them is composed too, on a canvas of its
  * own, for anything cutting the picture to lay it over again.
  */
@@ -71,6 +77,10 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
   private context: CanvasRenderingContext2D | null = null;
   private time: PlaybackTimeSource | null = null;
   private video: HTMLCanvasElement | HTMLVideoElement | null = null;
+  private shownFrame: PreviewShownFrame | null = null;
+  private stopFollowingShownFrame: (() => void) | null = null;
+  // The moment the canvas was last composed at; null once anything drawn since may have changed what it holds.
+  private composedAtSec: number | null = null;
   private frameSize: FrameSize | null = null;
   private footage: PreviewFootage | null = null;
   private schedule = new FootageLayerSchedule([]);
@@ -93,13 +103,24 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     private readonly resolutionCap: PreviewResolutionCap,
     private readonly compositor: FootageCompositor,
     private readonly animations: AnimatedImageOpener,
+    private readonly moment: ShownPictureMoment,
   ) {
     super();
   }
 
-  mount(container: HTMLElement, time: PlaybackTimeSource, video: HTMLCanvasElement | HTMLVideoElement): void {
+  mount(
+    container: HTMLElement,
+    time: PlaybackTimeSource,
+    video: HTMLCanvasElement | HTMLVideoElement,
+    shownFrame: PreviewShownFrame,
+  ): void {
     this.time = time;
     this.video = video;
+    if (this.shownFrame !== shownFrame) {
+      this.stopFollowingShownFrame?.();
+      this.shownFrame = shownFrame;
+      this.stopFollowingShownFrame = shownFrame.onShown(this.onHostFrameShown);
+    }
     if (!this.canvas) this.buildCanvas();
     if (this.canvas && this.canvas.parentElement !== container) container.appendChild(this.canvas);
   }
@@ -111,6 +132,9 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     this.context = null;
     this.time = null;
     this.video = null;
+    this.stopFollowingShownFrame?.();
+    this.stopFollowingShownFrame = null;
+    this.shownFrame = null;
   }
 
   setFrameSize(widthPx: number, heightPx: number): void {
@@ -186,6 +210,7 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     this.players = [];
     this.dropStandIns(() => true);
     this.context?.clearRect(0, 0, this.canvas?.width ?? 0, this.canvas?.height ?? 0);
+    this.composedAtSec = null;
     this.setShowing(false);
   }
 
@@ -226,8 +251,11 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     if (!this.canvas || !this.frameSize) return;
     const uncapped = this.footageFrameSize(this.frameSize);
     const target = this.resolutionCap.clamp(uncapped.widthPx, uncapped.heightPx);
-    if (this.canvas.width !== target.widthPx) this.canvas.width = target.widthPx;
-    if (this.canvas.height !== target.heightPx) this.canvas.height = target.heightPx;
+    if (this.canvas.width === target.widthPx && this.canvas.height === target.heightPx) return;
+    // Sizing a canvas wipes it.
+    this.canvas.width = target.widthPx;
+    this.canvas.height = target.heightPx;
+    this.composedAtSec = null;
   }
 
   /**
@@ -262,9 +290,17 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     else this.showStillAt(outputSec);
   }
 
-  /** Keeps a player on every pass on screen and on the next one to start, and on nothing else. */
+  /**
+   * Keeps a player on every pass on screen and on the next one to start,
+   * and on nothing else. On screen with the playhead at `outputSec` is at
+   * the playhead and at the moment of the host's frame, which a frame
+   * still draws over just after a pass ended.
+   */
   private reconcile(outputSec: number): void {
     const wanted = this.playable.passesAt(outputSec);
+    for (const pass of this.playable.passesAt(this.momentOf(outputSec))) {
+      if (!wanted.some((held) => this.samePass(held, pass))) wanted.push(pass);
+    }
     const next = this.playable.nextPassAfter(outputSec);
     if (next !== null) wanted.push(next);
     this.players = this.players.filter((player) => {
@@ -319,6 +355,13 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
     this.requestFrames();
   };
 
+  /** Draws over the host's new frame at once, before it reaches the screen beneath the one composed for the last. */
+  private readonly onHostFrameShown = (): void => {
+    if (!this.time || !this.drawsAnything()) return;
+    this.compose(this.onScreenAt(this.time.currentOutputTimeSec()));
+    this.requestFrames();
+  };
+
   private follow(outputSec: number): void {
     this.reconcile(outputSec);
     for (const player of this.players) {
@@ -338,7 +381,9 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
       if (!this.time) return;
       const outputSec = this.onScreenAt(this.time.currentOutputTimeSec());
       if (this.mode === 'playing') this.follow(outputSec);
-      this.compose(outputSec);
+      // Playing, everything drawn changes at a moment of its own and draws itself then: the host's frame, a pass's
+      // picture. Paused, the host's picture can change beneath a layer as a seek lands, and is drawn again anyway.
+      if (this.mode !== 'playing' || this.momentOf(outputSec) !== this.composedAtSec) this.compose(outputSec);
       if (this.mode === 'playing' || this.showing) this.frameRequestId = requestAnimationFrame(tick);
     };
     this.frameRequestId = requestAnimationFrame(tick);
@@ -355,12 +400,14 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
   }
 
   /**
-   * Draws the picture at `outputSec` and shows the canvas, or hides it
-   * where no layer has a picture there, or the layers would draw the
-   * host's picture as it is.
+   * Draws the picture with the playhead at `outputSec` and shows the
+   * canvas, or hides it where no layer has a picture there, or the layers
+   * would draw the host's picture as it is.
    */
   private compose(outputSec: number): void {
-    const request = this.requestAt(outputSec);
+    const momentSec = this.momentOf(outputSec);
+    this.composedAtSec = momentSec;
+    const request = this.requestAt(momentSec);
     const shows = request !== null && !new SourcePictureAsIs().holds(request);
     this.setShowing(shows);
     if (!shows || !this.context) return;
@@ -491,6 +538,11 @@ export class CanvasPreviewFootageLayer extends EventTarget implements PreviewFoo
   private onScreenAt(outputSec: number): number {
     const endSec = this.footage?.outputEndSec ?? null;
     return endSec !== null && outputSec >= endSec ? endSec - LAST_FRAME_LEAD_SEC : outputSec;
+  }
+
+  /** The moment the picture drawn with the playhead at `outputSec` stands for: that of the host's frame under it. */
+  private momentOf(outputSec: number): number {
+    return this.moment.momentAt(outputSec, this.shownFrame?.outputTimeSec() ?? null);
   }
 
   private readTime(): PlaybackTimeSource {

@@ -189,6 +189,7 @@ function harness({ gifPlays = true }: { gifPlays?: boolean } = {}) {
     new MediaAssetProxyCache(repository as unknown as MediaAssetBytesRepository, assets),
     new ShotGraphicFootageBuilder(
       { open: () => Promise.reject(new Error('No graphic plays here.')) },
+      { open: async () => ({ assets: {}, messages: [], close: () => undefined }) },
       new ShotGraphicStageBuilder(new ShotLayerBoxShape()),
       new GraphicMessageLog(),
       { record: () => undefined },

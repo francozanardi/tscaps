@@ -13,9 +13,9 @@ import { SavedGraphicPresetStore } from '@core/graphics/store/SavedGraphicPreset
 describe('LibraryGraphicPresetCatalog', () => {
   const builtins = new BuiltinGraphicPresetCatalog();
   const starter = builtins.starter();
-  const savedCopy: GraphicPreset = { ...starter, id: 'saved-copy', name: 'My lower third', category: null, graphic: { ...starter.graphic, presetId: 'saved-copy' } };
+  const savedCopy: GraphicPreset = { ...starter, id: 'saved-copy', name: 'My follow card', category: null, graphic: { ...starter.graphic, presetId: 'saved-copy' } };
 
-  it('lists the saved presets first, as they are saved and deleted, and starts a first shot\'s graphic as a hook', () => {
+  it('lists the saved presets first, as they are saved and deleted, and starts a first shot\'s graphic as the headline, any other as the first social one', () => {
     const saved = new SavedGraphicPresetStore();
     const catalog = new LibraryGraphicPresetCatalog(builtins, saved, new GraphicPresetMatcher());
 
@@ -23,7 +23,8 @@ describe('LibraryGraphicPresetCatalog', () => {
     saved.set([savedCopy]);
     expect(catalog.list()).toEqual([savedCopy, ...builtins.list()]);
     expect(catalog.starter()).toBe(starter);
-    expect(catalog.openingStarter().id).toBe('hook-boxed-lines');
+    expect(catalog.starter().id).toBe('follow-card');
+    expect(catalog.openingStarter().id).toBe('hook-headline');
   });
 
   it('names a graphic by the preset it started from where several show its code, and by its code once that one is gone', () => {

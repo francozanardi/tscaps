@@ -10,7 +10,7 @@ export class RemovePunctuationEffectDescriptor implements EffectDescriptor<Remov
     enabled: false,
   };
 
-  build(_config: RemovePunctuationEffectConfig, ctx: EffectBuildContext): Effect {
-    return new RemovePunctuationEffect(ctx.segmentFilter);
+  build(config: RemovePunctuationEffectConfig, ctx: EffectBuildContext): Effect {
+    return new RemovePunctuationEffect(ctx.segmentFilter, config.marks);
   }
 }

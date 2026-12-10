@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import { ShotTransitionCuts } from '@core/shots/services/ShotTransitionCuts';
 import { MediaAssetStore } from '@core/media/store/MediaAssetStore';
 import { OriginalCaptionTrackReader } from '@core/translations/services/OriginalCaptionTrackReader';
@@ -63,17 +64,24 @@ import { ExportStore } from '@core/export/store/ExportStore';
 import { ExportProgressStore } from '@core/export/store/ExportProgressStore';
 import { ExportPauseCoordinator } from '@core/export/services/ExportPauseCoordinator';
 import { ExportCancelCoordinator } from '@core/export/services/ExportCancelCoordinator';
+import { DownloadExportAgainAction } from '@core/export/actions/DownloadExportAgainAction';
+import { DownloadAgainStore } from '@core/export/store/DownloadAgainStore';
+import { CurrentDownloadAgainOffer } from '@core/export/services/CurrentDownloadAgainOffer';
+import type { FileSaveDialog, FileSaveDialogOutcome } from '@core/export/domain/FileSaveDialog';
+import { CurrentExportDownload } from '@core/export/services/CurrentExportDownload';
 import { CancelExportAction } from '@core/export/actions/CancelExportAction';
 import { UnrestrictedExportAccessPolicy } from '@core/export/services/UnrestrictedExportAccessPolicy';
 import type { ExportAccessPolicy } from '@core/export/domain/ExportAccessPolicy';
 import { ExportVideoAction, type ExportVideoOptions } from '@core/export/actions/ExportVideoAction';
 import { ExportRenderPlanner } from '@core/export/services/ExportRenderPlanner';
+import { ExportSoundtrackPlanner } from '@core/export/services/ExportSoundtrackPlanner';
 import { ExportRenderPlanRequestBuilder } from '@core/export/services/ExportRenderPlanRequestBuilder';
 import { ExportRenderJobBuilder } from '@core/export/services/ExportRenderJobBuilder';
 import { ElementBlendResolver } from '@core/elements/services/ElementBlendResolver';
 import { SegmentSubtreeOverridesBuilder } from '@core/captions/services/SegmentSubtreeOverridesBuilder';
 import { SubtitleStyleSetBuilder } from '@core/export/services/SubtitleStyleSetBuilder';
 import type { ExportWriter } from '@core/export/domain/ExportWriter';
+import type { ExportDelivery } from '@core/export/domain/ExportDelivery';
 import type { ExportWriterFactory } from '@core/export/domain/ExportWriterFactory';
 import type { ExportRenderContribution, ExportRenderContributor } from '@core/export/domain/ExportRenderContributor';
 import type { FileDownloader } from '@core/_shared/domain/FileDownloader';
@@ -94,6 +102,9 @@ import { ShotLayerSplitTransitions } from '@core/shots/domain/ShotLayerSplitTran
 import { ShotLayerInsetTransitions } from '@core/shots/domain/ShotLayerInsetTransitions';
 import { DecorationFilter } from '@core/captions/services/DecorationFilter';
 import { DecorationVisibility } from '@core/captions/services/DecorationVisibility';
+import { StorageFullFailureReasonRule } from '@core/errors/services/failure-reasons/StorageFullFailureReasonRule';
+import type { StorageBreakdown } from '@core/export/domain/StorageBreakdown';
+import type { StorageBreakdownReader } from '@core/export/domain/StorageBreakdownReader';
 
 /**
  * What the export hands the renderer, and what it does with the result.
@@ -258,11 +269,61 @@ class RecordingWriter implements ExportWriter {
   aborted = false;
   finalized = false;
 
+  delivery: ExportDelivery = { kind: 'download', file: new File(['out'], 'export') };
+
   async open(): Promise<void> { this.opened = true; }
   stream(): WritableStream<never> { return new WritableStream<never>(); }
-  async finalize(): Promise<File | null> { this.finalized = true; return new File(['out'], 'subtitled.mp4'); }
+  async finalize(): Promise<ExportDelivery> { this.finalized = true; return this.delivery; }
   async abort(): Promise<void> { this.aborted = true; }
   dispose(): void { /* nothing retained */ }
+}
+
+/** A file whose storage was cleared after it was handed out: every read rejects. */
+class UnreadableFile extends File {
+  constructor() {
+    super(['out'], 'export');
+  }
+
+  override slice(): Blob {
+    return new UnreadableBlob();
+  }
+}
+
+class UnreadableBlob extends Blob {
+  override arrayBuffer(): Promise<ArrayBuffer> {
+    return Promise.reject(new DOMException('A requested file or directory could not be found.', 'NotFoundError'));
+  }
+}
+
+/** Answers with a fixed measurement and counts how often it was asked. */
+class FakeSaveDialog implements FileSaveDialog {
+  available = false;
+  answer: FileSaveDialogOutcome = 'saved';
+  failWith: Error | null = null;
+  readonly saved: Array<{ file: Blob; fileName: string }> = [];
+
+  async save(file: Blob, fileName: string): Promise<FileSaveDialogOutcome> {
+    if (this.failWith) throw this.failWith;
+    if (this.answer === 'saved') this.saved.push({ file, fileName });
+    return this.answer;
+  }
+}
+
+class FixedStorageBreakdownReader implements StorageBreakdownReader {
+  reads = 0;
+
+  readonly breakdown: StorageBreakdown = {
+    quotaBytes: 600 * 1024 * 1024,
+    usageBytes: 590 * 1024 * 1024,
+    usageByApi: { indexedDbBytes: 300 * 1024 * 1024, cachesBytes: 40 * 1024 * 1024, fileSystemBytes: 250 * 1024 * 1024 },
+    privateFiles: { export: 50 * 1024 * 1024, preview_proxy: 200 * 1024 * 1024, other: 0 },
+    unreadablePrivateFileCount: 1,
+  };
+
+  async read(): Promise<StorageBreakdown> {
+    this.reads += 1;
+    return this.breakdown;
+  }
 }
 
 class RecordingTelemetry implements Telemetry {
@@ -308,15 +369,20 @@ const DEFAULT_OPTIONS: ExportVideoOptions = {
 interface Harness {
   readonly action: ExportVideoAction;
   readonly cancel: CancelExportAction;
+  readonly downloadAgain: DownloadExportAgainAction;
+  readonly downloadAgainOffer: CurrentDownloadAgainOffer;
+  readonly saveDialog: FakeSaveDialog;
   readonly store: EditorStore;
   readonly renderer: RecordingRenderer;
   readonly writer: RecordingWriter;
   readonly telemetry: RecordingTelemetry;
   readonly exportStore: ExportStore;
   readonly downloaded: Blob[];
+  readonly downloadedNames: string[];
   readonly originalVideoResolver: FakeOriginalVideoResolver;
   readonly pause: ExportPauseCoordinator;
   readonly mediaAssets: MediaAssetStore;
+  readonly storage: FixedStorageBreakdownReader;
 }
 
 function buildHarness(
@@ -329,11 +395,14 @@ function buildHarness(
   const renderer = new RecordingRenderer();
   const writer = new RecordingWriter();
   const telemetry = new RecordingTelemetry();
+  const storage = new FixedStorageBreakdownReader();
   const downloaded: Blob[] = [];
+  const downloadedNames: string[] = [];
   const originalVideoResolver = new FakeOriginalVideoResolver(store);
   const pause = new ExportPauseCoordinator(exportStore);
   const cancelCoordinator = new ExportCancelCoordinator();
   const mediaAssets = new MediaAssetStore();
+  const downloader: FileDownloader = { download: (blob: Blob, name: string) => { downloaded.push(blob); downloadedNames.push(name); } };
 
   // The css / font collaborators answer with fixed strings: what they
   // produce is their own promise and is covered where they live, and
@@ -372,19 +441,21 @@ function buildHarness(
     pause,
     cancelCoordinator,
     { create: () => writer } as unknown as ExportWriterFactory,
-    { download: (blob: Blob) => { downloaded.push(blob); } } as unknown as FileDownloader,
+    downloader,
     new ExportProgressStore(),
     { execute: async () => undefined } as unknown as SaveProjectAction,
     new ExportRunTelemetry(
       telemetry,
       store,
-      new SheetCustomizationDiff(),
+      new SheetCustomizationDiff(new StructuralEquality()),
       { describe: () => ({ error_name: 'x' }) } as unknown as AppErrorTelemetryDescriber,
       new VideoCompositionTelemetryDescriber(
         mediaAssets,
         new GraphicTelemetryDescriber(new BuiltinGraphicPresetCatalog(), new BuiltinGraphicPresetCatalog()),
         new ColorGradeLooks(),
       ),
+      new StorageFullFailureReasonRule(),
+      storage,
     ),
     { report: () => undefined } as unknown as NonBlockingFailureReporter,
     { begin: () => ({ wasHidden: false, currentState: 'visible', end: () => undefined }) } as unknown as VisibilityTracker,
@@ -392,14 +463,21 @@ function buildHarness(
     false,
     mediaAssets,
     new OriginalCaptionTrackReader(),
-    { codecFor: async () => mixCodec },
+    new ExportSoundtrackPlanner({ codecFor: async () => mixCodec }),
     new ExportRenderPlanRequestBuilder(),
     new ExportRenderJobBuilder(),
   );
 
   const cancel = new CancelExportAction(cancelCoordinator, pause);
+  const currentDownload = new CurrentExportDownload(exportStore, store);
+  const downloadAgainStore = new DownloadAgainStore();
+  const saveDialog = new FakeSaveDialog();
+  const downloadAgainOffer = new CurrentDownloadAgainOffer(currentDownload, downloadAgainStore, saveDialog);
+  const downloadAgain = new DownloadExportAgainAction(
+    currentDownload, downloadAgainOffer, exportStore, downloadAgainStore, downloader, saveDialog, telemetry,
+  );
 
-  return { action, cancel, store, renderer, writer, telemetry, exportStore, downloaded, originalVideoResolver, pause, mediaAssets };
+  return { action, cancel, downloadAgain, downloadAgainOffer, saveDialog, store, renderer, writer, telemetry, exportStore, downloaded, downloadedNames, originalVideoResolver, pause, mediaAssets, storage };
 }
 
 function loadProject(store: EditorStore, sheets: readonly Sheet[], document: Document): void {
@@ -997,7 +1075,146 @@ describe('ExportVideoAction', () => {
       expect(harness.writer.finalized).toBe(true);
       expect(harness.writer.aborted).toBe(false);
       expect(harness.downloaded).toHaveLength(1);
+      expect(harness.downloadedNames).toEqual(['subtitled.mp4']);
       expect(harness.telemetry.names()).toContain('export_completed');
+    });
+
+    it('starts no download when the writer already saved the file', async () => {
+      harness.writer.delivery = { kind: 'saved' };
+
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.downloaded).toHaveLength(0);
+      expect(harness.exportStore.notice).toBeNull();
+      expect(await harness.downloadAgain.execute('notice')).toBe('nothing-to-download');
+    });
+
+    it('downloads the same file again when asked, saying how long after the export and which time it is', async () => {
+      const file = new File(['out'], 'export');
+      harness.writer.delivery = { kind: 'download', file };
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+
+      expect(harness.downloaded).toEqual([file, file, file]);
+      expect(harness.downloadedNames).toEqual(['subtitled.mp4', 'subtitled.mp4', 'subtitled.mp4']);
+      const repeats = harness.telemetry.events.filter((event) => event.name === 'export_downloaded_again');
+      expect(repeats.map((event) => event.properties)).toEqual([
+        expect.objectContaining({ outcome: 'downloaded', placement: 'notice', format: 'mp4', repeat: 1, hidden_at_finish: false }),
+        expect.objectContaining({ outcome: 'downloaded', format: 'mp4', repeat: 2, hidden_at_finish: false }),
+      ]);
+    });
+
+    it('stops offering the file once the next export starts', async () => {
+      await harness.action.execute(DEFAULT_OPTIONS);
+      expect(harness.exportStore.download).not.toBeNull();
+      harness.renderer.failWith = new Error('encoder died');
+
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.exportStore.download).toBeNull();
+      expect(await harness.downloadAgain.execute('notice')).toBe('nothing-to-download');
+    });
+
+    it('stops offering the file once the project is edited, and offers it again once the edit is undone', async () => {
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      harness.store.commit('Hide brief scenes');
+      harness.store.patch({ hideBriefScenes: true });
+      expect(await harness.downloadAgain.execute('notice')).toBe('nothing-to-download');
+
+      harness.store.undo();
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+      expect(harness.downloaded).toHaveLength(2);
+    });
+
+    it('lets go of a file that can no longer be read instead of downloading it', async () => {
+      harness.writer.delivery = { kind: 'download', file: new UnreadableFile() };
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(await harness.downloadAgain.execute('notice')).toBe('unavailable');
+
+      expect(harness.downloaded).toHaveLength(1);
+      expect(harness.exportStore.download).toBeNull();
+      expect(harness.telemetry.propertiesOf('export_downloaded_again')).toMatchObject({ outcome: 'unavailable', repeat: 1 });
+    });
+
+    it('offers the save dialog from the second request on, where it opens, and says once a copy is saved', async () => {
+      const file = new File(['out'], 'export');
+      harness.writer.delivery = { kind: 'download', file };
+      harness.saveDialog.available = true;
+      await harness.action.execute(DEFAULT_OPTIONS);
+      expect(harness.downloadAgainOffer.read()).toBe('first');
+
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+      expect(harness.downloadAgainOffer.read()).toBe('choose-location');
+      expect(await harness.downloadAgain.execute('notice')).toBe('saved');
+
+      expect(harness.downloaded).toEqual([file, file]);
+      expect(harness.saveDialog.saved).toEqual([{ file, fileName: 'subtitled.mp4' }]);
+      expect(harness.downloadAgainOffer.read()).toBe('saved-where-chosen');
+      expect(harness.telemetry.events.filter((event) => event.name === 'export_downloaded_again').map((event) => event.properties))
+        .toEqual([
+          expect.objectContaining({ outcome: 'downloaded', repeat: 1, save_dialog_error: null }),
+          expect.objectContaining({ outcome: 'saved', repeat: 2, save_dialog_error: null }),
+        ]);
+    });
+
+    it('keeps offering the save dialog when it was closed without saving', async () => {
+      harness.saveDialog.available = true;
+      harness.saveDialog.answer = 'cancelled';
+      await harness.action.execute(DEFAULT_OPTIONS);
+      await harness.downloadAgain.execute('notice');
+
+      expect(await harness.downloadAgain.execute('notice')).toBe('save-cancelled');
+
+      expect(harness.downloaded).toHaveLength(2);
+      expect(harness.downloadAgainOffer.read()).toBe('choose-location');
+    });
+
+    it('downloads instead when the save dialog fails, and stops offering it for that file', async () => {
+      harness.saveDialog.available = true;
+      harness.saveDialog.failWith = new DOMException('refused', 'NoModificationAllowedError');
+      await harness.action.execute(DEFAULT_OPTIONS);
+      await harness.downloadAgain.execute('notice');
+
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+
+      expect(harness.downloaded).toHaveLength(3);
+      expect(harness.downloadAgainOffer.read()).toBe('again');
+      expect(harness.telemetry.events.filter((event) => event.name === 'export_downloaded_again').at(-1)?.properties)
+        .toMatchObject({ outcome: 'downloaded', save_dialog_error: 'NoModificationAllowedError' });
+    });
+
+    it('keeps downloading where the save dialog cannot open', async () => {
+      await harness.action.execute(DEFAULT_OPTIONS);
+      await harness.downloadAgain.execute('notice');
+
+      expect(harness.downloadAgainOffer.read()).toBe('again');
+      expect(await harness.downloadAgain.execute('notice')).toBe('downloaded');
+      expect(harness.downloaded).toHaveLength(3);
+    });
+
+    it('offers the next export\'s file from the start', async () => {
+      harness.saveDialog.available = true;
+      await harness.action.execute(DEFAULT_OPTIONS);
+      await harness.downloadAgain.execute('notice');
+      await harness.downloadAgain.execute('notice');
+
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.downloadAgainOffer.read()).toBe('first');
+    });
+
+    it('reports the size of the file and whether the page was hidden', async () => {
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.telemetry.propertiesOf('export_completed')).toMatchObject({
+        output_size_mb: 0,
+        was_hidden: false,
+        visibility_state: 'visible',
+      });
     });
 
     it('aborts the writer and reports the failure when the render throws', async () => {
@@ -1122,6 +1339,37 @@ describe('ExportVideoAction', () => {
       await harness.action.execute(DEFAULT_OPTIONS);
 
       expect(harness.telemetry.propertiesOf('export_failed')['progress_percent']).toBe(50);
+    });
+
+    it('says how much room the site had, and what of it is ours, when the device ran out of space', async () => {
+      harness.renderer.failWith = new DOMException('No space available for this operation', 'QuotaExceededError');
+
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.store.snapshot().error?.name).toBe('ExportFailedError');
+      await vi.waitFor(() => expect(harness.telemetry.names()).toContain('export_failed'));
+      expect(harness.telemetry.propertiesOf('export_failed')).toMatchObject({
+        progress_percent: 50,
+        storage_measured: true,
+        storage_quota_mb: 600,
+        storage_usage_mb: 590,
+        storage_indexeddb_mb: 300,
+        storage_caches_mb: 40,
+        storage_opfs_mb: 250,
+        opfs_export_mb: 50,
+        opfs_preview_proxy_mb: 200,
+        opfs_other_mb: 0,
+        opfs_unreadable_files: 1,
+      });
+    });
+
+    it('does not measure storage for a failure that is not about space', async () => {
+      harness.renderer.failWith = new Error('encoder died');
+
+      await harness.action.execute(DEFAULT_OPTIONS);
+
+      expect(harness.storage.reads).toBe(0);
+      expect(harness.telemetry.propertiesOf('export_failed')).not.toHaveProperty('storage_measured');
     });
   });
 });

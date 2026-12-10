@@ -8,6 +8,7 @@ import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
 import { StoredFontStackReader } from '@core/fonts/services/StoredFontStackReader';
 import { EffectRegistry } from '@core/effect/services/EffectRegistry';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
 import { BehindActorTemplateConfigSerializer } from '@core/person-segmentation/services/BehindActorTemplateConfigSerializer';
 import { Sheet } from '@core/sheets/domain/Sheet';
@@ -19,6 +20,7 @@ import { BoxEdgesShorthandParser } from '@core/templates/services/BoxEdgesShorth
 import { CalendarDateParser } from '@core/templates/domain/CalendarDateParser';
 import { TemplateSoundReader } from '@core/templates/services/TemplateSoundReader';
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
 import { CssAssetReferenceResolver } from '@core/templates/services/CssAssetReferenceResolver';
 import { StyleControlResolver } from '@core/templates/services/controls/StyleControlResolver';
 import { TemplateFontStackRegistry } from '@core/templates/services/fonts/TemplateFontStackRegistry';
@@ -63,12 +65,13 @@ async function loadTemplate(css: string, ids: readonly string[]) {
     {}, {}, {}, { '/templates/example/fonts.build.json': ids },
   ).build();
   return new LocalFileTemplateLoader(
-    assets, assetsResolver, new SegmentSplitterRegistry(new TagConditionParser()), new LineSplitterRegistry(tagParser), new EffectRegistry(),
+    assets, assetsResolver, new SegmentSplitterRegistry(new TagConditionParser()), new DerivedTaggerRegistry(tagParser), new LineSplitterRegistry(tagParser), new EffectRegistry(),
     svgParser, new BoxEdgesShorthandParser(), tagParser,
     new StyleControlResolver(new StyleControlCatalog(new SimilarNameFinder()), library), library,
     new CalendarDateParser(),
     new TemplateSoundReader(),
     new ModeMatcherRegistry(new TagConditionParser()),
+    new ApplyTimeRuleRegistry(new TagConditionParser()),
   ).load('example');
 }
 

@@ -27,8 +27,9 @@ export class EditWordTextAction {
     const original = document.getSegments()[pos.segIdx]!.lines[pos.lineIdx]!.words[pos.wordIdx]!;
     const newWords = docEditor.computeWordTextSplit(original, text);
     const edited = docEditor.replaceWordAt(document, pos.segIdx, pos.lineIdx, pos.wordIdx, newWords);
-    const retagged = this.deriver.retag(edited);
-    const next = this.deriver.reapplyEffects(retagged, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const withEffects = this.deriver.reapplyEffects(edited, snap.sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const next = this.deriver.retag(withEffects, snap.sheets, geometry);
 
     this.store.commit('Edit word');
     this.store.patch({ document: next });

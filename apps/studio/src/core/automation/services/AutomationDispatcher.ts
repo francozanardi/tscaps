@@ -2,12 +2,14 @@ import type { AutomationAnswer, AutomationFailure } from '@core/automation/domai
 import type { AutomationCall } from '@core/automation/domain/AutomationCall';
 import type { AutomationChannel } from '@core/automation/domain/AutomationChannel';
 import type { AutomationMethod } from '@core/automation/domain/AutomationMethod';
+import { ChannelAutomationProgress } from '@core/automation/services/ChannelAutomationProgress';
 
 /**
  * Answers every call that comes in over the channel with the method it
  * names. Calls run one at a time, in arrival order, so two edits never
  * interleave. A method that rejects, or a name no method has, becomes a
- * failed answer; nothing a caller sends can stop the dispatcher.
+ * failed answer; nothing a caller sends can stop the dispatcher. The
+ * steps a method says it is at go to the program under the call's id.
  */
 export class AutomationDispatcher {
   private readonly byName = new Map<string, AutomationMethod>();
@@ -48,7 +50,7 @@ export class AutomationDispatcher {
       return { id: call.id, ok: false, error: { name: 'AutomationCallFailedError', message: `No method is named ${call.method}. Known: ${known}.` } };
     }
     try {
-      return { id: call.id, ok: true, result: await method.run(call.params) };
+      return { id: call.id, ok: true, result: await method.run(call.params, new ChannelAutomationProgress(this.channel, call.id)) };
     } catch (error) {
       return { id: call.id, ok: false, error: this.describe(error) };
     }

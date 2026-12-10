@@ -2,6 +2,7 @@ import type { AudioClipDefaults } from '@core/audio-mix/domain/AudioClipDefaults
 import type { AudioMix } from '@core/audio-mix/domain/AudioMix';
 import type { EditorStore } from '@core/editor/store/EditorStore';
 import type { ShotEditTelemetryReporter } from '@core/shots/services/ShotEditTelemetryReporter';
+import type { ShotPartition } from '@core/shots/domain/ShotPartition';
 import type { ShotTransition } from '@core/shots/domain/ShotTransition';
 import type { ShotPartitionMaterializer } from '@core/shots/services/ShotPartitionMaterializer';
 import type { ShotTransitionSoundSuggestions } from '@core/shot-transitions/domain/ShotTransitionSoundSuggestions';
@@ -16,7 +17,21 @@ import type { ShotTransitionSoundSuggestions } from '@core/shot-transitions/doma
  * one; it is taken off when the kind changes or the sound is no longer
  * asked for. A plain cut takes every sound on the transition with it.
  * No other sound is touched.
+ *
+ * Several cuts can be set at once, one undo step for all of them: each
+ * keeps or takes its suggested sound as a pick on it alone would.
  */
+
+/** What one cut was, and what it is once written. */
+interface WrittenCut {
+  readonly shots: ShotPartition;
+  readonly audio: AudioMix;
+  readonly held: ShotTransition | null;
+  readonly kept: ShotTransition | null;
+}
+
+const MIXED = 'mixed';
+
 export class SetShotTransitionAction {
   constructor(
     private readonly store: EditorStore,
@@ -30,17 +45,68 @@ export class SetShotTransitionAction {
   execute(shotId: string, transition: ShotTransition | null, withSound: boolean): void {
     const state = this.store.snapshot();
     const current = this.materializer.materializeFrom(state);
-    const held = current.list().find((shot) => shot.id === shotId)?.transition ?? null;
-    const shots = current.withTransition(shotId, transition);
-    const kept = shots === current ? held : transition;
-    const audio = this.withSuggestedSound(this.withoutSuggestedSound(state.audio, shotId, held, kept, withSound), shotId, kept, withSound);
-    if (shots === current && audio === state.audio) return;
-    // Only a change of length alone coalesces: picking another kind is a step of its own.
-    const lengthOnly = held !== null && kept !== null && held.kind === kept.kind && audio === state.audio;
-    this.store.commit(transition === null ? 'Remove transition' : 'Change transition', lengthOnly ? `shotTransitionLength:${shotId}` : undefined);
-    this.store.patch({ shots, audio });
+    const cut = this.written(current, state.audio, shotId, transition, withSound);
+    if (cut.shots === current && cut.audio === state.audio) return;
+    this.store.commit(transition === null ? 'Remove transition' : 'Change transition', this.lengthOnly([cut], state.audio) ? `shotTransitionLength:${shotId}` : undefined);
+    this.store.patch({ shots: cut.shots, audio: cut.audio });
     // A new length or a sound turned on or off is not a pick of a kind, and a length moves with a slider.
-    if ((held?.kind ?? null) !== (kept?.kind ?? null)) this.telemetry.transitionSet(kept?.kind ?? null, held?.kind ?? null, withSound);
+    if ((cut.held?.kind ?? null) !== (cut.kept?.kind ?? null)) {
+      this.telemetry.transitionSet(cut.kept?.kind ?? null, cut.held?.kind ?? null, withSound, 'shot', 1);
+    }
+  }
+
+  /**
+   * Sets `transition` into each of the shots `shotIds`, as one undo
+   * step; the video's first shot, which no cut opens, is left out. Each
+   * cut comes with its kind's suggested sound unless the one it holds
+   * was taken off (`ShotTransitionSoundSuggestions.keepsSound`). A run of
+   * changes to the length alone, on the same shots, is one step.
+   */
+  executeOn(shotIds: ReadonlyArray<string>, transition: ShotTransition | null): void {
+    const state = this.store.snapshot();
+    const current = this.materializer.materializeFrom(state);
+    const opening = current.list()[0]?.id;
+    const targets = shotIds.filter((shotId) => shotId !== opening && current.list().some((shot) => shot.id === shotId));
+    let shots = current;
+    let audio = state.audio;
+    const cuts: WrittenCut[] = [];
+    for (const shotId of targets) {
+      const held = shots.list().find((shot) => shot.id === shotId)?.transition ?? null;
+      const withSound = transition !== null && this.suggestions.keepsSound(audio, shotId, held);
+      const cut = this.written(shots, audio, shotId, transition, withSound);
+      ({ shots, audio } = cut);
+      cuts.push(cut);
+    }
+    if (shots === current && audio === state.audio) return;
+    const key = this.lengthOnly(cuts, state.audio) ? `shotTransitionLength:${targets.join(',')}` : undefined;
+    this.store.commit(transition === null ? 'Remove transition' : 'Change transitions', key);
+    this.store.patch({ shots, audio });
+    const changed = cuts.filter((cut) => (cut.held?.kind ?? null) !== (cut.kept?.kind ?? null));
+    if (changed.length === 0) return;
+    const previous = new Set(cuts.map((cut) => cut.held?.kind ?? null));
+    const previousKind = previous.size === 1 ? [...previous][0]! : MIXED;
+    const withSound = transition !== null && targets.some((shotId) => this.suggestions.clipIn(audio, shotId, transition.kind) !== null);
+    this.telemetry.transitionSet(transition?.kind ?? null, previousKind, withSound, 'selection', cuts.length);
+  }
+
+  /** `shots` and `audio` once the cut into `shotId` is `transition`, with what it was and what it is. */
+  private written(shots: ShotPartition, audio: AudioMix, shotId: string, transition: ShotTransition | null, withSound: boolean): WrittenCut {
+    const held = shots.list().find((shot) => shot.id === shotId)?.transition ?? null;
+    const next = shots.withTransition(shotId, transition);
+    const kept = next === shots ? held : transition;
+    return {
+      shots: next,
+      audio: this.withSuggestedSound(this.withoutSuggestedSound(audio, shotId, held, kept, withSound), shotId, kept, withSound),
+      held,
+      kept,
+    };
+  }
+
+  /** Whether `cuts` changed only how long their kind lasts, so a drag of the length is one step. */
+  private lengthOnly(cuts: ReadonlyArray<WrittenCut>, audio: AudioMix): boolean {
+    const last = cuts[cuts.length - 1];
+    return last !== undefined && last.audio === audio
+      && cuts.every(({ held, kept }) => held !== null && kept !== null && held.kind === kept.kind);
   }
 
   /**

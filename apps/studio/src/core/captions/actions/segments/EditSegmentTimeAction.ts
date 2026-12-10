@@ -55,9 +55,10 @@ export class EditSegmentTimeAction {
       newDoc, sheets, snap.video.duration, snap.decorationOverrides,
     );
 
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
     this.store.commit('Change scene timing', 'segment-time:' + args.segmentId);
     this.store.patch({
-      document: this.deriver.retag(restamped),
+      document: this.deriver.retag(restamped, sheets, geometry),
       frozenSegments: snap.frozenSegments.withStructurallyEdited([args.segmentId]),
     });
   }

@@ -10,6 +10,9 @@ import type { TelemetryEventProperties } from '@shared/telemetry';
 // outweigh every other visitor.
 const PER_EVENT_LIMIT = 30;
 
+/** Where a graphic was added from: one shot, or several picked together. */
+export type ShotGraphicOrigin = 'shot' | 'selection';
+
 /**
  * Reports what is done with graphics on shots: one added, a preset put on
  * one, its code edited, and one kept as a preset of the user's own.
@@ -27,9 +30,12 @@ export class ShotGraphicTelemetryReporter {
     private readonly graphics: GraphicTelemetryDescriber,
   ) {}
 
-  /** A graphic started as `preset` was added; `firstShot` where it went on the video's first shot. */
-  graphicAdded(preset: GraphicPreset, firstShot: boolean): void {
-    this.capture('shot_graphic_added', { preset: this.graphics.nameOf(preset), first_shot: firstShot });
+  /**
+   * A graphic started as `preset` was added, showing over `shotCount`
+   * shots; `firstShot` where it opens on the video's first shot.
+   */
+  graphicAdded(preset: GraphicPreset, firstShot: boolean, origin: ShotGraphicOrigin, shotCount: number): void {
+    this.capture('shot_graphic_added', { preset: this.graphics.nameOf(preset), first_shot: firstShot, origin, shot_count: shotCount });
   }
 
   /** `preset` was put on a graphic that was `previous` until then. */

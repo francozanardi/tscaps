@@ -6,6 +6,7 @@ import type { OriginalCaptionTrackReader } from '@core/translations/services/Ori
 import type { EditorOperation } from '@core/editor-operations/domain/EditorOperation';
 import type { OperationProblem, OperationResult } from '@core/editor-operations/domain/OperationResult';
 import type { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
+import type { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { OperationInput } from '@core/editor-operations/services/OperationInput';
 import type { ReadoutFormatter } from '@core/editor-operations/services/ReadoutFormatter';
 import type { ShotReadout } from '@core/editor-operations/services/ShotReadout';
@@ -40,6 +41,7 @@ export class GetProjectOperation implements EditorOperation {
     private readonly sounds: SoundClipReadout,
     private readonly originalCaptions: OriginalCaptionTrackReader,
     private readonly parser: EditorRefParser,
+    private readonly fonts: OperationFontResolver,
     private readonly format: ReadoutFormatter,
   ) {}
 
@@ -55,6 +57,7 @@ export class GetProjectOperation implements EditorOperation {
     const sounds = this.sounds.rows(state);
     const colorGrade = this.colorGradeOf(state);
     const styledElements = this.styledElementsOf(state);
+    const uploadedFonts = this.fonts.uploadedFamilies();
     return {
       ok: true,
       output: {
@@ -62,6 +65,7 @@ export class GetProjectOperation implements EditorOperation {
         ...(captionTracks === null ? {} : { captionTracks }),
         ...(state.document === null || this.voicesToldApart(state) ? {} : { speakers: { known: [], note: SPEAKERS_NOT_TOLD_APART } }),
         sheets: this.sheetsOf(state),
+        ...(uploadedFonts.length === 0 ? {} : { uploadedFonts }),
         shots: this.shots.shots().map((shot) => this.shotReadout.row(shot, state)),
         ...(cuts.length === 0 ? {} : { cuts }),
         ...(sounds.length === 0 ? {} : { sounds }),
@@ -111,14 +115,19 @@ export class GetProjectOperation implements EditorOperation {
     for (const section of state.document?.sections ?? []) {
       segmentCounts.set(section.kind, (segmentCounts.get(section.kind) ?? 0) + section.segments.length);
     }
-    return state.sheets.map((sheet) => ({
-      ref: this.parser.formatOf('sheet', sheet.id),
-      name: sheet.name,
-      template: { id: sheet.template.metadata.id, name: sheet.template.metadata.name },
-      ...(sheet.id === state.activeSheetId ? { active: true } : {}),
-      ...(sheet.role === null ? {} : { role: sheet.role }),
-      segments: segmentCounts.get(sheet.id) ?? 0,
-    }));
+    return state.sheets.map((sheet) => {
+      const activeSlots = this.fonts.activeSlotsOf(sheet.scripts);
+      const nonLatin = activeSlots.length > 1 || activeSlots[0] !== 'latin';
+      return {
+        ref: this.parser.formatOf('sheet', sheet.id),
+        name: sheet.name,
+        template: { id: sheet.template.metadata.id, name: sheet.template.metadata.name },
+        ...(sheet.id === state.activeSheetId ? { active: true } : {}),
+        ...(sheet.role === null ? {} : { role: sheet.role }),
+        ...(nonLatin ? { scripts: activeSlots } : {}),
+        segments: segmentCounts.get(sheet.id) ?? 0,
+      };
+    });
   }
 
   private cutsOf(state: EditorState): Array<{ startSec: number; endSec: number }> {

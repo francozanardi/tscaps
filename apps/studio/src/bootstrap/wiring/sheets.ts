@@ -1,4 +1,6 @@
 import type { EditorStore } from '@core/editor/store/EditorStore';
+import { StructuralEquality } from '@core/_shared/services/StructuralEquality';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
 import { SheetColorPalette } from '@core/sheets/services/SheetColorPalette';
@@ -42,6 +44,7 @@ import { UpdateSheetTextDirectionAction } from '@core/sheets/actions/UpdateSheet
 import { UpdateStyleControlAction } from '@core/sheets/actions/style/UpdateStyleControlAction';
 import { UpdateSheetVariantAction } from '@core/sheets/actions/style/UpdateSheetVariantAction';
 import { UpdateSegmentSplitterConfigAction } from '@core/sheets/actions/style/UpdateSegmentSplitterConfigAction';
+import { UpdateDerivedTaggerConfigAction } from '@core/sheets/actions/style/UpdateDerivedTaggerConfigAction';
 import { UpdateLineSplitterConfigAction } from '@core/sheets/actions/style/UpdateLineSplitterConfigAction';
 import { UpdateAlignmentAction } from '@core/sheets/actions/style/UpdateAlignmentAction';
 import { UpdateTypographyAction } from '@core/sheets/actions/style/UpdateTypographyAction';
@@ -65,6 +68,7 @@ import { SelectedSegmentSheetMatcher } from '@core/sheet-matchers/services/Selec
 export interface SheetsDependencies {
   readonly store: EditorStore;
   readonly refresh: RefreshDocumentAction;
+  readonly runApplyTimeRules: RunApplyTimeRulesAction;
   readonly deriver: DocumentDeriver;
   readonly templates: TemplatesModule;
   readonly telemetry: TelemetryModule;
@@ -91,6 +95,7 @@ export function bootSheets(deps: SheetsDependencies) {
   const selectedSegmentSheetMatcher = new SelectedSegmentSheetMatcher();
   const linkedSheetsPropagationNotifier = new LinkedSheetsPropagationNotifier();
   const linkedSheetsSync = new LinkedSheetsSync(linkedSheetsPropagationNotifier);
+  const structuralEquality = new StructuralEquality();
   const updateControl = new UpdateStyleControlAction(deps.store, deps.refresh, linkedSheetsSync);
   return {
     sheetCreationOptionFinder: new SheetCreationOptionFinder(speakerSheetMatcher),
@@ -145,30 +150,32 @@ export function bootSheets(deps: SheetsDependencies) {
       style: {
         setTemplate: new SetTemplateAction(
           deps.store,
-          deps.refresh,
+          deps.runApplyTimeRules,
           deps.templates.actions.recordUse,
           deps.telemetry.telemetry,
           linkedSheetsSync,
           deps.sheetElementResolver,
           new TemplateSoundPlacer(new AudioClipDefaults(), new TagConditionParser()),
           new AssignCaptionModesAction(new CaptionModeAssigner(new ModeMatcherRegistry(new TagConditionParser()))),
+          structuralEquality,
         ),
         updateControl,
         updateVariant: new UpdateSheetVariantAction(deps.store, deps.refresh),
         setAsset: new SetStyleAssetAction(updateControl),
-        updateSegmentSplitter: new UpdateSegmentSplitterConfigAction(deps.store, deps.refresh, linkedSheetsSync),
-        updateLineSplitter: new UpdateLineSplitterConfigAction(deps.store, deps.refresh, linkedSheetsSync),
+        updateSegmentSplitter: new UpdateSegmentSplitterConfigAction(deps.store, deps.runApplyTimeRules, linkedSheetsSync),
+        updateDerivedTagger: new UpdateDerivedTaggerConfigAction(deps.store, deps.runApplyTimeRules, linkedSheetsSync),
+        updateLineSplitter: new UpdateLineSplitterConfigAction(deps.store, deps.runApplyTimeRules, linkedSheetsSync),
         updateAlignment: new UpdateAlignmentAction(deps.store, linkedSheetsSync),
         updateRotation: new UpdateRotationAction(deps.store, linkedSheetsSync),
         updateTypography: new UpdateTypographyAction(deps.store, deps.refresh, linkedSheetsSync),
         updateSheetCssOverride: new UpdateSheetCssOverrideAction(deps.store, deps.refresh, linkedSheetsSync),
         updateSheetFiltersSvgOverride: new UpdateSheetFiltersSvgOverrideAction(deps.store, deps.refresh, linkedSheetsSync),
         updateEffects: new UpdateEffectsAction(deps.store, deps.refresh, linkedSheetsSync),
-        resetSlice: new ResetSheetSliceAction(deps.store, deps.refresh, linkedSheetsSync),
+        resetSlice: new ResetSheetSliceAction(deps.store, deps.refresh, deps.runApplyTimeRules, linkedSheetsSync, structuralEquality),
         resetMotion: new ResetSheetMotionAction(deps.store, deps.refresh, linkedSheetsSync),
         resetToTemplateDefaults: new ResetSheetToTemplateDefaultsAction(
           deps.store,
-          deps.refresh,
+          deps.runApplyTimeRules,
           linkedSheetsSync,
           deps.sheetElementResolver,
         ),

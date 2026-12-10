@@ -26,7 +26,19 @@ interface Played {
   frames: Array<{ hash: number; colors: number[][]; widthPx: number; heightPx: number; text: { smallest: { text: string; px: number } | null; cut: string[] } | null }>;
   logs: string[];
   moments: Array<{ id: string; label: string; sec: number }>;
+  /** Whether every picture handed in was still whole in the caller's hands after the graphic closed. */
+  callerPicturesKept: boolean;
+  /** Each second a clip handed in was asked for, in order. */
+  clipSecs: number[];
 }
+
+/** A file to hand the graphic, described so the page can make it: a picture is a block of one colour. */
+type AssetSpec =
+  | { kind: 'picture'; color: string; widthPx: number; heightPx: number }
+  | { kind: 'json' | 'text' | 'script'; text: string }
+  | { kind: 'bytes'; values: number[] }
+  /** A clip of one colour until `switchSec`, another after. */
+  | { kind: 'clip'; durationSec: number; switchSec: number; before: string; after: string };
 
 let browser: Browser;
 let page: Page;
@@ -49,11 +61,39 @@ afterAll(async () => { await browser.close(); });
 
 // Opens a graphic, asks it for each time in turn and reads each picture back, then closes it.
 const PLAY_HELPER = `
-window.play = async (graphic, stage, times, points, fontFaceCss, pictureScale) => {
+window.play = async (graphic, stage, times, points, fontFaceCss, pictureScale, assetSpecs) => {
   const fontFaces = { build: async () => fontFaceCss };
   const factory = new fixture.SandboxedGraphicPlayerFactory(document.body, new fixture.SandboxedGraphicPage(), fontFaces);
   const logs = [];
-  const player = await factory.open(graphic, stage, (message) => logs.push(message.level + ': ' + message.text), pictureScale);
+  const assets = {};
+  const clipSecs = [];
+  for (const [name, spec] of Object.entries(assetSpecs)) {
+    if (spec.kind === 'clip') {
+      const clip = {
+        durationSec: spec.durationSec,
+        frameAt: async (sec) => {
+          clipSecs.push(Math.round(sec * 1000) / 1000);
+          const canvas = new OffscreenCanvas(20, 20);
+          const context = canvas.getContext('2d');
+          context.fillStyle = sec < spec.switchSec ? spec.before : spec.after;
+          context.fillRect(0, 0, 20, 20);
+          return canvas.transferToImageBitmap();
+        },
+      };
+      assets[name] = { kind: 'clip', clip };
+    } else if (spec.kind === 'picture') {
+      const canvas = new OffscreenCanvas(spec.widthPx, spec.heightPx);
+      const context = canvas.getContext('2d');
+      context.fillStyle = spec.color;
+      context.fillRect(0, 0, spec.widthPx, spec.heightPx);
+      assets[name] = { kind: 'picture', picture: canvas.transferToImageBitmap() };
+    } else if (spec.kind === 'bytes') {
+      assets[name] = { kind: 'bytes', bytes: new Uint8Array(spec.values).buffer };
+    } else {
+      assets[name] = spec;
+    }
+  }
+  const player = await factory.open(graphic, stage, (message) => logs.push(message.level + ': ' + message.text), pictureScale, assets);
   const frames = [];
   for (const time of times) {
     // The cause names what went wrong inside the frame; the error itself only names the operation.
@@ -69,7 +109,8 @@ window.play = async (graphic, stage, times, points, fontFaceCss, pictureScale) =
   }
   const moments = player.moments;
   player.dispose();
-  return { frames, logs, moments };
+  const callerPicturesKept = Object.values(assets).every((asset) => asset.kind !== 'picture' || asset.picture.width > 0);
+  return { frames, logs, moments, callerPicturesKept, clipSecs };
 };
 `;
 
@@ -110,6 +151,7 @@ async function bundleForThePage(): Promise<string> {
 
 const STAGE: GraphicStage = { widthPx: 200, heightPx: 100, fps: 30, seed: 7, durationSec: 4, params: {} };
 const RED = [255, 0, 0, 255];
+const BLUE = [0, 0, 255, 255];
 const NOTHING = [0, 0, 0, 0];
 
 function play(
@@ -119,12 +161,18 @@ function play(
   stage: GraphicStage = STAGE,
   fontFaceCss = '',
   pictureScale = 1,
+  assets: Record<string, AssetSpec> = {},
 ): Promise<Played> {
   return page.evaluate(
-    ([graphic, stage, times, points, fontFaceCss, pictureScale]) => (window as unknown as { play: (...args: unknown[]) => Promise<Played> })
-      .play(graphic, stage, times, points, fontFaceCss, pictureScale),
-    [graphic, stage, times, points, fontFaceCss, pictureScale] as const,
+    ([graphic, stage, times, points, fontFaceCss, pictureScale, assets]) => (window as unknown as { play: (...args: unknown[]) => Promise<Played> })
+      .play(graphic, stage, times, points, fontFaceCss, pictureScale, assets),
+    [graphic, stage, times, points, fontFaceCss, pictureScale, assets] as const,
   );
+}
+
+/** Plays `graphic` on the test's stage, handed `assets`. */
+function playHanded(graphic: GraphicDocument, assets: Record<string, AssetSpec>, times: number[], points: Array<[number, number]> = []): Promise<Played> {
+  return play(graphic, times, points, STAGE, '', 1, assets);
 }
 
 /** A canvas a script draws a red square on, at the left `x(t)` gives. */
@@ -196,6 +244,112 @@ describe('a graphic written against timers and the clock', () => {
   });
 });
 
+describe('a graphic handed files', () => {
+  const LOGO: AssetSpec = { kind: 'picture', color: 'red', widthPx: 20, heightPx: 20 };
+
+  it('draws a picture handed in from its first frame', async () => {
+    const graphic = canvasGraphic('tscaps.render = () => { context.clearRect(0, 0, 200, 100); context.drawImage(tscaps.assets.logo, 0, 0); };');
+
+    const { frames, logs } = await playHanded(graphic, { logo: LOGO }, [0], [[5, 5], [50, 50]]);
+
+    expect(frames[0]!.colors).toEqual([RED, NOTHING]);
+    expect(logs).toEqual([]);
+  });
+
+  it('finds its data, text and bytes before its code first runs, the JSON parsed', async () => {
+    const graphic = canvasGraphic('const { settings, note, raw } = tscaps.assets; square(settings.x + note.length + new Uint8Array(raw)[0]);');
+
+    const { frames } = await playHanded(graphic, {
+      settings: { kind: 'json', text: '{"x": 40}' },
+      note: { kind: 'text', text: 'abcde' },
+      raw: { kind: 'bytes', values: [5] },
+    }, [0], [[55, 5], [5, 5]]);
+
+    expect(frames[0]!.colors).toEqual([RED, NOTHING]);
+  });
+
+  it('runs the scripts handed in before its code, in order, and keeps them out of its files', async () => {
+    const graphic = canvasGraphic('console.log(JSON.stringify(Object.keys(tscaps.assets))); square(window.base);');
+
+    const { frames, logs } = await playHanded(graphic, {
+      library: { kind: 'script', text: 'window.base = 20;' },
+      plugin: { kind: 'script', text: 'window.base += 30;' },
+    }, [0], [[55, 5], [25, 5]]);
+
+    expect(frames[0]!.colors).toEqual([RED, NOTHING]);
+    expect(logs).toEqual(['log: []']);
+  });
+
+  it('is handed its files again when it plays from its start, and leaves the caller\'s whole', async () => {
+    // Two pixels per frame on frame callbacks, so going back plays the page again from its start.
+    const graphic = canvasGraphic('let x = 0; const loop = () => { context.clearRect(0, 0, 200, 100); context.drawImage(tscaps.assets.logo, x, 0); x += 2; requestAnimationFrame(loop); }; requestAnimationFrame(loop);');
+
+    const played = await playHanded(graphic, { logo: LOGO }, [1, 0.5], [[70, 5], [40, 5]]);
+
+    expect(played.frames[0]!.colors).toEqual([RED, NOTHING]);
+    expect(played.frames[1]!.colors).toEqual([NOTHING, RED]);
+    expect(played.callerPicturesKept).toBe(true);
+  });
+
+  it('leaves out a file it cannot read, and says so', async () => {
+    const graphic = canvasGraphic("console.log(String('broken' in tscaps.assets));");
+
+    const { logs } = await playHanded(graphic, { broken: { kind: 'json', text: '{' } }, [0]);
+
+    expect(logs[0]).toMatch(/^error: The file 'broken' could not be read:/);
+    expect(logs[1]).toBe('log: false');
+  });
+
+  it('warns once when handed pictures or clips but drawn as a page of HTML', async () => {
+    const graphic = { html: '<div class="box"></div>', css: '.box { width: 10px; height: 10px; background: red; }', js: '' };
+
+    const { logs } = await playHanded(graphic, { logo: LOGO }, [0, 0.5]);
+
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^warn: This graphic is handed pictures or clips but is not one canvas/);
+  });
+});
+
+describe('a graphic handed a clip', () => {
+  const TAKE: AssetSpec = { kind: 'clip', durationSec: 1, switchSec: 0.5, before: 'red', after: 'blue' };
+  const drawTake = "tscaps.render = () => { context.clearRect(0, 0, 200, 100); const frame = tscaps.assets.take; if (frame) context.drawImage(frame, 0, 0); };";
+
+  it('plays it from the second its code declares, holding its last frame once it ends', async () => {
+    const graphic = canvasGraphic(`tscaps.clip('take', { from: 1 }); ${drawTake}`);
+
+    const { frames, clipSecs } = await playHanded(graphic, { take: TAKE }, [0.5, 1.2, 1.7, 2.5], [[5, 5]]);
+
+    expect(frames.map((frame) => frame.colors[0])).toEqual([NOTHING, RED, BLUE, BLUE]);
+    expect(clipSecs).toEqual([0.2, 0.7, 1.5]);
+  });
+
+  it('goes around again when it loops', async () => {
+    const graphic = canvasGraphic(`tscaps.clip('take', { loop: true }); ${drawTake}`);
+
+    const { frames, clipSecs } = await playHanded(graphic, { take: TAKE }, [1.2], [[5, 5]]);
+
+    expect(frames[0]!.colors).toEqual([RED]);
+    expect(clipSecs).toEqual([0.2]);
+  });
+
+  it('reads nothing of a clip its code never declared, which it finds empty', async () => {
+    const graphic = canvasGraphic('console.log(String(tscaps.assets.take));');
+
+    const { logs, clipSecs } = await playHanded(graphic, { take: TAKE }, [0, 1]);
+
+    expect(logs).toEqual(['log: null']);
+    expect(clipSecs).toEqual([]);
+  });
+
+  it('warns of a clip declared under a name nothing was handed in as', async () => {
+    const graphic = canvasGraphic("tscaps.clip('missing', { from: 1 });");
+
+    const { logs } = await playHanded(graphic, { take: TAKE }, [0]);
+
+    expect(logs).toEqual(["warn: tscaps.clip('missing'): no clip is handed in under that name."]);
+  });
+});
+
 describe('a graphic made of HTML and CSS', () => {
   const box = { html: '<div class="box"></div>', js: '' };
 
@@ -251,7 +405,7 @@ describe('a graphic whose page stands still between frames', () => {
       const factory = new fixture.SandboxedGraphicPlayerFactory!(document.body, new fixture.SandboxedGraphicPage!(), { build: async () => '' }) as {
         open(...args: unknown[]): Promise<{ frameAt(sec: number): Promise<ImageBitmap>; dispose(): void }>;
       };
-      const player = await factory.open(graphic, stage, () => undefined, 1);
+      const player = await factory.open(graphic, stage, () => undefined, 1, {});
       const first = await player.frameAt(0);
       first.close();
       const second = await player.frameAt(0.5);
@@ -364,6 +518,8 @@ describe('a graphic in a frame given its size late', () => {
       window.addEventListener('message', onMessage);
       const graphic = { html: '', css: '', js: 'parent.postMessage([innerWidth, innerHeight], "*");' };
       const fixture = (window as unknown as { fixture: { SandboxedGraphicPage: new () => { build: (graphic: unknown, stage: unknown, fontFaceCss: string, picture: unknown) => string } } }).fixture;
+      // Connected as the player connects it: the code runs only once its files are handed in, none here.
+      frame.addEventListener('load', () => frame.contentWindow?.postMessage({ type: 'tscaps-graphic-connect', assets: {} }, '*', [new MessageChannel().port2]), { once: true });
       frame.srcdoc = new fixture.SandboxedGraphicPage().build(graphic, stage, '', { widthPx: stage.widthPx, heightPx: stage.heightPx });
       setTimeout(() => {
         frame.style.width = `${stage.widthPx}px`;
@@ -391,6 +547,8 @@ describe('a graphic in a frame given its size late', () => {
       window.addEventListener('message', onMessage);
       const graphic = { html: '', css: '', js: 'parent.postMessage("ran", "*");' };
       const fixture = (window as unknown as { fixture: { SandboxedGraphicPage: new () => { build: (graphic: unknown, stage: unknown, fontFaceCss: string, picture: unknown) => string } } }).fixture;
+      // Connected as the player connects it: the code runs only once its files are handed in, none here.
+      frame.addEventListener('load', () => frame.contentWindow?.postMessage({ type: 'tscaps-graphic-connect', assets: {} }, '*', [new MessageChannel().port2]), { once: true });
       frame.srcdoc = new fixture.SandboxedGraphicPage().build(graphic, stage, '', { widthPx: stage.widthPx, heightPx: stage.heightPx });
     }), { stage: STAGE });
 

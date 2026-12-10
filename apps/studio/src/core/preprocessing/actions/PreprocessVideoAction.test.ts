@@ -27,7 +27,7 @@ import type { SubtitleFile } from '@core/transcription/domain/SubtitleFile';
 import type { RunTaggersAction } from '@core/tagging/actions/RunTaggersAction';
 import type { ApplyMultipleSpeakersAction } from '@core/preprocessing/actions/ApplyMultipleSpeakersAction';
 import type { ApplyTextDirectionAction } from '@core/preprocessing/actions/ApplyTextDirectionAction';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { CreateProjectAction } from '@core/projects/actions/CreateProjectAction';
 import { SaveProjectAction } from '@core/projects/actions/SaveProjectAction';
 import { ProjectFromEditorStateBuilder } from '@core/projects/services/ProjectFromEditorStateBuilder';
@@ -64,6 +64,10 @@ import { VideoConversionAvailability } from '@core/videos/services/VideoConversi
 import { VideoConversionMemoryRisk } from '@core/videos/services/VideoConversionMemoryRisk';
 import type { VideoConversionOffer } from '@core/preprocessing/domain/VideoConversionOffer';
 import type { VideoConversionEstimate, VideoConverter } from '@core/videos/domain/VideoConverter';
+import type { VideoConversionReason } from '@core/videos/domain/VideoConversionReason';
+import type { SourceEditListReader } from '@core/videos/domain/SourceEditListReader';
+import { SourceEditLists } from '@core/videos/domain/SourceEditLists';
+import { TrackEditList } from '@core/videos/domain/TrackEditList';
 import type { VideoCompatibilityChecker } from '@core/videos/domain/VideoCompatibilityChecker';
 import { UnsupportedVideoCodecError } from '@core/videos/domain/errors/UnsupportedVideoCodecError';
 import { VideoConversionFailedError } from '@core/videos/domain/errors/VideoConversionFailedError';
@@ -248,9 +252,23 @@ class CodecRefusingCompatibilityChecker implements VideoCompatibilityChecker {
   }
 }
 
+/** Reads, for each file name it is given, edit lists that leave a stretch out between two it plays; none for any other. */
+class NamedFilesEditListReader implements SourceEditListReader {
+  constructor(private readonly namesWithCuts: ReadonlySet<string>) {}
+
+  async read(source: Blob): Promise<SourceEditLists> {
+    const cut = source instanceof File && this.namesWithCuts.has(source.name);
+    return new SourceEditLists(
+      cut ? new TrackEditList([{ startSec: 0, endSec: 9.5 }, { startSec: 10.7, endSec: 33.5 }]) : null,
+      null,
+    );
+  }
+}
+
 /** Converts any source into a fixed MP4, or fails the way it is told to. */
 class FixedOutputVideoConverter implements VideoConverter {
   readonly converted: string[] = [];
+  readonly reasons: VideoConversionReason[] = [];
   readonly stopped: string[] = [];
   converting = false;
 
@@ -264,7 +282,13 @@ class FixedOutputVideoConverter implements VideoConverter {
     return { seconds: 95, decodedPixels: this.decodedPixels };
   }
 
-  async convert(source: File, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<File> {
+  async convert(
+    source: File,
+    reason: VideoConversionReason,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ): Promise<File> {
+    this.reasons.push(reason);
     onProgress(0.5);
     if (this.failure) throw new VideoConversionFailedError({ cause: this.failure });
     if (this.runsUntilStopped) await this.untilStopped(source, signal);
@@ -388,6 +412,8 @@ function buildHarness(overrides: {
   readonly previewProxyEnabled?: boolean;
   readonly transcribesOnDevice?: boolean;
   readonly refusedCodecs?: ReadonlyMap<string, string>;
+  /** Names of the files whose edit lists leave a stretch out. */
+  readonly filesWithCuts?: ReadonlySet<string>;
   readonly browserKeepsDecodedFrames?: boolean;
   readonly decodedPixels?: number;
   readonly conversionFailure?: Error;
@@ -495,7 +521,7 @@ function buildHarness(overrides: {
     substitute<ApplyMultipleSpeakersAction>(recordingPass('multipleSpeakers')),
     substitute<ApplyTextDirectionAction>(recordingPass('textDirection')),
     substitute<AssignCaptionModesAction>(recordingPass('captionModes')),
-    substitute<RefreshDocumentAction>(recordingPass('refresh')),
+    substitute<RunApplyTimeRulesAction>(recordingPass('refresh')),
     new PreviewProxyStage(
       store,
       substitute<PreviewProxyResolver>({
@@ -540,6 +566,7 @@ function buildHarness(overrides: {
       converter,
       offerCoordinator,
       new VideoConversionTelemetryReporter(telemetry, errorDescriber, 'local'),
+      new NamedFilesEditListReader(overrides.filesWithCuts ?? new Set()),
     ),
     { isSupported: async () => overrides.exportSupported ?? true },
     new VideoRejectionResolver(
@@ -1692,6 +1719,61 @@ describe('PreprocessVideoAction', () => {
       await harness.action.execute({ multipleSpeakers: false });
 
       expect(harness.store.snapshot().error?.name).toBe('UnsupportedVideoCodecError');
+      expect(harness.converter.converted).toEqual([]);
+    });
+
+    it('converts for its codec, not its edit list, a video this browser refuses that also has cuts', async () => {
+      const harness = buildHarness({ refusedCodecs: HEVC_FROM_A_PHONE, filesWithCuts: new Set(['clip.MOV']) });
+      harness.reader.answerWith(true);
+      seedHevcVideo(harness.store);
+
+      await harness.action.execute({ multipleSpeakers: false });
+
+      expect(harness.reader.offersSeen.map((offer) => offer.reason)).toEqual(['unreadable-codec']);
+      expect(harness.converter.reasons).toEqual(['unreadable-codec']);
+    });
+  });
+
+  describe('with a video whose edit list leaves stretches out', () => {
+    const TRIMMED = 'trimmed.mp4';
+
+    it('works from the conversion once the reader accepts it', async () => {
+      const harness = buildHarness({ filesWithCuts: new Set([TRIMMED]) });
+      harness.reader.answerWith(true);
+      openVideo(harness.store, TRIMMED);
+
+      await harness.action.execute({ multipleSpeakers: false });
+
+      expect(harness.reader.offersSeen.map((offer) => offer.reason)).toEqual(['edit-list']);
+      expect(harness.converter.reasons).toEqual(['edit-list']);
+      expect(harness.store.snapshot().error).toBeNull();
+      expect(harness.transcribedFiles().map((file) => file.name)).toEqual(['clip.mp4']);
+      expect(harness.telemetry.propertiesOf('video_conversion_offered')).toMatchObject({ conversion_reason: 'edit-list' });
+    });
+
+    it('refuses the video when the reader declines', async () => {
+      const harness = buildHarness({ filesWithCuts: new Set([TRIMMED]) });
+      harness.reader.answerWith(false);
+      openVideo(harness.store, TRIMMED);
+
+      await harness.action.execute({ multipleSpeakers: false });
+
+      const { status, error, projectId } = harness.store.snapshot();
+      expect(status).toBe('idle');
+      expect(error?.name).toBe('UnsupportedVideoEditListError');
+      expect(projectId).toBeNull();
+      expect(harness.transcribeCalls()).toBe(0);
+      expect(harness.converter.converted).toEqual([]);
+    });
+
+    it('offers nothing for a video whose edit lists leave nothing out between what they play', async () => {
+      const harness = buildHarness();
+      harness.reader.answerWith(true);
+      openVideo(harness.store, TRIMMED);
+
+      await harness.action.execute({ multipleSpeakers: false });
+
+      expect(harness.reader.offersSeen).toEqual([]);
       expect(harness.converter.converted).toEqual([]);
     });
   });

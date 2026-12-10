@@ -181,7 +181,7 @@ export class SetLayerOperation implements EditorOperation {
   private contentOf(layer: ShotLayer): LayerContent {
     if ('graphic' in layer) return 'graphic';
     const type = this.media.snapshot().get(layer.mediaId)?.type;
-    return type === undefined || type === 'audio' ? 'missing' : type;
+    return type === undefined || type === 'audio' || type === 'data' ? 'missing' : type;
   }
 
   /**

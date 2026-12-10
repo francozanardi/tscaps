@@ -1,9 +1,11 @@
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { UserTemplate } from '@core/user-templates/domain/UserTemplate';
 import type { UserTemplateRepository } from '@core/user-templates/domain/UserTemplateRepository';
+import { TemplateSaveRestrictedError } from '@core/user-templates/domain/TemplateSaveRestrictedError';
 import type { TemplateFromSheetBuilder } from '@core/user-templates/services/TemplateFromSheetBuilder';
 import type { UserTemplatesStore } from '@core/user-templates/store/UserTemplatesStore';
 import type { Telemetry } from '@core/telemetry/domain/Telemetry';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
 
 /**
  * Re-snapshots `sheet`'s current styling into the saved template
@@ -20,9 +22,13 @@ export class OverwriteUserTemplateAction {
     private readonly templateBuilder: TemplateFromSheetBuilder,
     private readonly store: UserTemplatesStore,
     private readonly telemetry: Telemetry,
+    private readonly templateAccessPolicy: TemplateAccessPolicy,
   ) {}
 
   async execute(id: string, sheet: Sheet): Promise<UserTemplate> {
+    if (!this.templateAccessPolicy.canSaveCopy(sheet.template)) {
+      throw new TemplateSaveRestrictedError();
+    }
     const current = this.findEntry(id);
     const overwritten: UserTemplate = {
       template: this.templateBuilder.build(sheet, {

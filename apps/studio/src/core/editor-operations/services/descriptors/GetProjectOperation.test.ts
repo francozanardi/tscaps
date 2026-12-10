@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Document, Line, Section, Segment, TimeFragment, Word } from '@tscaps/engine';
 import { AudioMix } from '@core/audio-mix/domain/AudioMix';
+import { CaptionScripts } from '@core/fonts/domain/CaptionScripts';
 import { ReadOperationsFixture } from '@core/editor-operations/testing/ReadOperationsFixture';
 
 /**
@@ -154,6 +155,24 @@ describe('get_project', () => {
     await fixture.getProject().run({});
 
     expect(fixture.store.snapshot()).toBe(before);
+  });
+
+  it('includes uploaded fonts and non-Latin sheet scripts only when present', async () => {
+    const fixture = new ReadOperationsFixture();
+    expect((await fixture.getProject().run({})).output).not.toHaveProperty('uploadedFonts');
+
+    fixture.userBlobs.setBlobs([
+      { id: 'f1', kind: 'font', mimeType: 'font/ttf', blob: new Blob([]), family: 'Gemunu Libre', format: 'truetype' },
+    ]);
+    const main = fixture.store.sheet('main')!;
+    const sinhala = main.with({ scripts: new CaptionScripts(null, new Set(['latin']), false, new Set([0x0d85])) });
+    fixture.store.patch({ sheets: fixture.store.snapshot().sheets.map((sheet) => (sheet.id === 'main' ? sinhala : sheet)) });
+
+    const output = (await fixture.getProject().run({})).output as { uploadedFonts: string[]; sheets: Array<{ ref: string; scripts?: string[] }> };
+
+    expect(output.uploadedFonts).toEqual(['Gemunu Libre']);
+    expect(output.sheets[0]?.scripts).toEqual(['latin', 'other']);
+    expect(output.sheets[1]).not.toHaveProperty('scripts');
   });
 
   it('refuses an input it does not take', async () => {

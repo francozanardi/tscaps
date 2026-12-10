@@ -174,9 +174,9 @@ describe('saving and loading the soundtrack', () => {
     expect([...loaded.audio.shotVideoVolumes()]).toEqual([['closing', 0.3]]);
   });
 
-  it('stores a project at schema version 39', () => {
-    expect(serializer.serialize(projectOf(editorWith(AudioMix.empty()))).version).toBe(39);
-    expect(PROJECT_SCHEMA_VERSION).toBe(39);
+  it('stores a project at schema version 41', () => {
+    expect(serializer.serialize(projectOf(editorWith(AudioMix.empty()))).version).toBe(41);
+    expect(PROJECT_SCHEMA_VERSION).toBe(41);
   });
 });
 

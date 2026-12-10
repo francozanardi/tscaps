@@ -2,6 +2,8 @@ import type { Tagger, Word } from '@tscaps/engine';
 import { Document, Line, Section, Segment } from '@tscaps/engine';
 import type { Sheet } from '@core/sheets/domain/Sheet';
 import type { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import type { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
+import type { DerivedTaggerContext } from '@core/derived-tagger/domain/DerivedTaggerDescriptor';
 import type { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { EffectRegistry } from '@core/effect/services/EffectRegistry';
 import type { SheetCssVarsBuilder } from '@core/sheets/services/SheetCssVarsBuilder';
@@ -32,11 +34,14 @@ export interface DocumentDeriverContext extends DerivationGeometry {
  * across a frozen segment, so a frozen scene acts as an immovable
  * barrier the way the user shaped it.
  *
- * A full derivation then applies effects, splits lines, and runs the
- * supplied taggers, in that order. Lines are split after effects so a
- * line splitter reads each segment's time as it will be shown — held by
- * `gap_free`, and cut by the next caption whatever sheet it belongs to.
- * Taggers run last because structural tags describe lines.
+ * A full derivation then applies effects, runs each sheet's derived
+ * taggers, splits lines on unfrozen runs, and runs the global taggers
+ * (`StructureTagger`, `PauseTagger`), in that order. Derived taggers run
+ * after effects so they read each segment's displayed `time` — held by
+ * `gap_free` and cut by the next caption — and before line splitting so
+ * splitters like `IsolatedWordLineSplitter` can break around derived
+ * word marks. Global taggers run last because positional and isolated-
+ * line tags describe lines.
  *
  * Semantic tags (regex/wordlist/AI) are not re-applied here: they live
  * on `Word.semanticTags` as persisted document state, written once by
@@ -46,6 +51,7 @@ export class DocumentDeriver {
   constructor(
     private readonly taggers: ReadonlyArray<Tagger>,
     private readonly segmentSplitters: SegmentSplitterRegistry,
+    private readonly derivedTaggers: DerivedTaggerRegistry,
     private readonly lineSplitters: LineSplitterRegistry,
     private readonly effects: EffectRegistry,
     private readonly sheetCssVarsBuilder: SheetCssVarsBuilder,
@@ -72,7 +78,8 @@ export class DocumentDeriver {
     }
 
     const withEffects = this.applyEffects(document.with({ sections }), sheets, ctx.videoDurationSeconds);
-    const lined = this.splitLinesOfEverySection(withEffects, sheetById, ctx);
+    const withDerivedTags = this.runDerivedTaggers(withEffects, sheetById, ctx);
+    const lined = this.splitLinesOfEverySection(withDerivedTags, sheetById, ctx);
     const tagged = this.runTaggers(lined);
     const withOverrides = this.applyDecorationOverrides(tagged, sheetById, ctx.decorationOverrides);
     return this.inlineEmojiPunctuationAbsorber.absorb(withOverrides, sheetById);
@@ -86,11 +93,16 @@ export class DocumentDeriver {
     return document.with({ sections: document.sections.map((section) => {
       const sheet = sheetById.get(section.kind);
       if (!sheet) return section;
-      return section.with({ segments: this.eachUnfrozenRun(section.segments, ctx.frozenSegments, (run) =>
-        this.splitLines(run, sheet, ctx)) });
+      const lineSplitter = this.lineSplitters.buildRouted(
+        sheet.lineSplitterConfig,
+        sheet.modeLayouts,
+        this.splitterContextFor(sheet, ctx),
+      );
+      const segments = this.eachUnfrozenRun(section.segments, ctx.frozenSegments, (run) =>
+        lineSplitter.split(run));
+      return section.with({ segments });
     }) });
   }
-
 
   private splitterContextFor(sheet: Sheet, geometry: DerivationGeometry): LineSplitterContext {
     return {
@@ -101,13 +113,96 @@ export class DocumentDeriver {
     };
   }
 
+  private derivedTaggerContextFor(sheet: Sheet, geometry: DerivationGeometry): DerivedTaggerContext {
+    return {
+      css: sheet.template.getCss(),
+      cssVars: this.sheetCssVarsBuilder.build(sheet),
+      videoWidth: geometry.videoWidth,
+      videoHeight: geometry.videoHeight,
+    };
+  }
+
   /**
-   * Re-runs the configured taggers on an already-structured Document.
-   * Section identity (id + kind) is taken from the input; the splitter
-   * pipeline is not re-run.
+   * Re-runs each section's per-sheet derived taggers and the global
+   * taggers (`StructureTagger`, `PauseTagger`) on an already-structured
+   * Document without re-running segment or line splitters. Section
+   * identity (id + kind) is taken from the input.
    */
-  retag(document: Document): Document {
-    return this.runTaggers(document);
+  retag(
+    document: Document,
+    sheets: ReadonlyArray<Sheet>,
+    geometry: DerivationGeometry | null = null,
+  ): Document {
+    const sheetById = new Map(sheets.map((s) => [s.id, s]));
+    const withDerivedTags = this.runDerivedTaggers(document, sheetById, geometry);
+    return this.runTaggers(withDerivedTags);
+  }
+
+  /**
+   * Clears stale word structure tags across the document, then runs each
+   * section's sheet-configured derived taggers (body and modes).
+   */
+  private runDerivedTaggers(
+    document: Document,
+    sheetById: ReadonlyMap<string, Sheet>,
+    geometry: DerivationGeometry | null,
+  ): Document {
+    const cleared = this.clearWordStructureTags(document);
+    return cleared.with({
+      sections: cleared.sections.map((section) => {
+        const sheet = sheetById.get(section.kind);
+        if (!sheet) return section;
+        const context = geometry ? this.derivedTaggerContextFor(sheet, geometry) : null;
+        const tagger = this.derivedTaggers.buildRoutedPipeline(
+          sheet.derivedTaggerConfigs,
+          sheet.modeLayouts,
+          context,
+        );
+        return tagger.tag(cleared.with({ sections: [section] })).sections[0] ?? section;
+      }),
+    });
+  }
+
+  private applySheetDerivedTaggers(
+    segments: ReadonlyArray<Segment>,
+    sheet: Sheet,
+    geometry: DerivationGeometry,
+  ): Segment[] {
+    const cleared = this.clearWordStructureTagsOfSegments(segments);
+    const tagger = this.derivedTaggers.buildRoutedPipeline(
+      sheet.derivedTaggerConfigs,
+      sheet.modeLayouts,
+      this.derivedTaggerContextFor(sheet, geometry),
+    );
+    const section = new Section({ segments: cleared, kind: sheet.id });
+    const tagged = tagger.tag(new Document({ sections: [section] }));
+    return [...(tagged.sections[0]?.segments ?? cleared)];
+  }
+
+  private clearWordStructureTags(document: Document): Document {
+    return document.with({
+      sections: document.sections.map((section) =>
+        section.with({ segments: this.clearWordStructureTagsOfSegments(section.segments) }),
+      ),
+    });
+  }
+
+  private clearWordStructureTagsOfSegments(segments: ReadonlyArray<Segment>): Segment[] {
+    return segments.map((segment) => {
+      let segmentChanged = false;
+      const lines = segment.lines.map((line) => {
+        let lineChanged = false;
+        const words = line.words.map((word) => {
+          if (word.structureTags.size === 0) return word;
+          lineChanged = true;
+          return word.with({ structureTags: new Set() });
+        });
+        if (!lineChanged) return line;
+        segmentChanged = true;
+        return line.with({ words });
+      });
+      return segmentChanged ? segment.with({ lines }) : segment;
+    });
   }
 
   private runTaggers(document: Document): Document {
@@ -141,8 +236,8 @@ export class DocumentDeriver {
    * caller has already decided no freeze should apply (e.g. piping a
    * single segment being moved into a new sheet).
    *
-   * No effect has run on the result, so a line splitter weighing time on
-   * screen judges it on the words' own time until the next full
+   * No effect has run on the result, so a tagger or splitter weighing time
+   * on screen judges it on the words' own time until the next full
    * derivation.
    */
   runSheetPipeline(
@@ -151,20 +246,22 @@ export class DocumentDeriver {
     geometry: DerivationGeometry,
   ): Segment[] {
     if (segments.length === 0) return [];
-    return this.splitLines(this.resegmentRun(segments, sheet), sheet, geometry);
+    const resegmented = this.resegmentRun(segments, sheet);
+    const tagged = this.applySheetDerivedTaggers(resegmented, sheet, geometry);
+    return this.splitLines(tagged, sheet, geometry);
   }
 
   /**
    * Splits the segments into runs separated by frozen markers, re-pipes
    * each unfrozen run independently under the given sheet — segments,
-   * then lines — and stitches frozen segments back in their original
-   * positions. The splitter pipeline cannot reach across a frozen
+   * derived tags, then lines — and stitches frozen segments back in their
+   * original positions. The splitter pipeline cannot reach across a frozen
    * segment, so a frozen scene is an immovable boundary the user
    * explicitly shaped — and any segment the user styled is implicitly
    * frozen, so its identity (and the overrides keyed by it) survives the
    * reflow.
    *
-   * No effect runs here, so a line splitter weighing time on screen
+   * No effect runs here, so a tagger or splitter weighing time on screen
    * judges the result on the words' own time until the next full
    * derivation.
    */
@@ -173,8 +270,11 @@ export class DocumentDeriver {
     sheet: Sheet,
     ctx: DocumentDeriverContext,
   ): Segment[] {
-    return this.eachUnfrozenRun(segments, ctx.frozenSegments, (run) =>
-      this.splitLines(this.resegmentRun(run, sheet), sheet, ctx));
+    const resegmented = this.eachUnfrozenRun(segments, ctx.frozenSegments, (run) =>
+      this.resegmentRun(run, sheet));
+    const tagged = this.applySheetDerivedTaggers(resegmented, sheet, ctx);
+    return this.eachUnfrozenRun(tagged, ctx.frozenSegments, (run) =>
+      this.splitLines(run, sheet, ctx));
   }
 
   /**
@@ -371,5 +471,4 @@ export class DocumentDeriver {
     if (!a || !b) return false;
     return a.start === b.start && a.end === b.end;
   }
-
 }

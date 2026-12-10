@@ -1,5 +1,5 @@
-import { memo, useMemo, type MouseEvent } from 'react';
-import { FileX, Film, Image, ImagePlay, MoreHorizontal, Pause, Play, Shapes, Video, Volume2 } from 'lucide-react';
+import { memo, type MouseEvent } from 'react';
+import { Check, FileX, Film, Image, ImagePlay, MoreHorizontal, Pause, Play, Shapes, Video, Volume2 } from 'lucide-react';
 import type { ResolvedShot } from '@core/shots/domain/ResolvedShot';
 import type { VideoFrameSampler } from '@presentation/shots/services/VideoFrameSampler';
 import type { MediaAssetDragFormat } from '@presentation/media/services/MediaAssetDragFormat';
@@ -17,7 +17,6 @@ import { ShotAddButton } from '@ui/pages/editor/features/shots/components/ShotAd
 import { useShotLayers } from '@ui/pages/editor/features/shots/hooks/useShotLayers';
 import { useContinuingShotLayers } from '@ui/pages/editor/features/shots/hooks/useContinuingShotLayers';
 import type { ShotLayerAsset } from '@core/shots/domain/ScheduledShotLayer';
-import type { ShotLayer } from '@core/shots/domain/ShotLayer';
 import { SHOT_FILE_TYPES } from '@ui/pages/editor/features/shots/shotFileAccept';
 import type { ShotSettingsScreen } from '@ui/pages/editor/features/shots/components/ShotSettingsPopover';
 import { ShotLayerLabels } from '@presentation/shots/services/ShotLayerLabels';
@@ -69,18 +68,20 @@ interface ShotCardProps {
   /** A press on a layer's pill while picking; `extendRange` with Shift held. */
   onPickLayer: (layerId: string, extendRange: boolean) => void;
   /**
+   * While the panel is picking shots, whether this one is picked; null
+   * otherwise. Then a press anywhere on the card picks it or lets it go,
+   * and nothing on it opens.
+   */
+  pickedShot: boolean | null;
+  /** A press on the card while picking shots; `extendRange` with Shift held. */
+  onPickShot: (shotId: string, extendRange: boolean) => void;
+  /**
    * Opens the settings of a layer an earlier shot holds and this one
    * still shows, on the screen about it, where its pill was pressed.
    */
   onOpenContinuingLayer: (shot: ResolvedShot, point: { x: number; y: number }, screen: ShotSettingsScreen, layerId: string) => void;
   /** The number, as the cards count them, of the shot holding each layer, by layer id. */
   layerShotNumbers: ReadonlyMap<string, number>;
-  /**
-   * The layers showing over the whole video, which are said once above
-   * the shots: a card leaves them out, except while the panel picks
-   * layers, when a card is where every layer is picked from.
-   */
-  wholeVideoLayerIds: ReadonlySet<string>;
   /** What the shot's camera does — the preset it was given, `Zoom in` — or null where it leaves the video as the frame crops it. */
   cameraLabel: string | null;
   /**
@@ -103,6 +104,8 @@ const CARD_CLASS =
   + 'transition-colors duration-quick ease-standard '
   + 'hover:border-edge-strong '
   + 'data-[active]:border-accent '
+  // Picked while the panel picks shots.
+  + 'data-[picked]:border-accent data-[picked]:bg-accent/10 '
   // A file from the media bin held over it: this is where it lands.
   + 'data-[drop-target]:border-accent data-[drop-target]:bg-surface-3 '
   // Cut away entirely: still there, since cuts come back, but it plays nothing.
@@ -123,6 +126,12 @@ const PLAY_BADGE_CLASS =
 const POSTER_IMAGE_CLASS =
   'w-full h-full object-cover block transition-transform duration-base ease-standard group-hover:scale-105';
 const INDEX_CLASS = 'font-mono text-3xs text-fg-faint/60 tabular-nums';
+// Over the whole card while shots are picked, so a press anywhere on it means one thing.
+const PICK_BUTTON_CLASS =
+  'absolute inset-0 z-10 w-full h-full p-0 m-0 bg-transparent border-none rounded-sm cursor-pointer '
+  + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset';
+const PICK_BOX_CLASS =
+  'inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] border transition-colors duration-quick ease-standard';
 const DURATION_CLASS = 'font-mono text-2xs text-fg-secondary tabular-nums';
 // The value chips' hover underline, so the one number on the card that
 // can be edited answers the pointer the way they do.
@@ -166,24 +175,21 @@ const CUT_WORD_CLASS = 'px-[1px] line-through decoration-fg-faint/70 opacity-60'
  * the shot; anything else dragged over it is not taken.
  *
  * While the panel picks layers, its pills pick them instead and its
- * popovers are out of reach, so a press can only mean one thing.
+ * popovers are out of reach, so a press can only mean one thing. While
+ * it picks shots, the whole card picks itself, a box in place of its
+ * number saying whether it is picked.
  */
 export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
   const {
     shot, index, isActive, isPlaying, onPlay, onPause, openedScreen, canEditTiming, aspectRatio,
     posterSource, videoSampler, brollSampler, projectId, onSelect, onOpenSettings, onOpenWord, dragFormat, onDropFile,
-    pickedLayerIds, onPickLayer, onOpenContinuingLayer, layerShotNumbers, wholeVideoLayerIds, cameraLabel, continuingCamera, onOpenContinuingCamera, wordsWithSounds, soundsPresenter,
+    pickedLayerIds, onPickLayer, pickedShot, onPickShot, onOpenContinuingLayer, layerShotNumbers, cameraLabel, continuingCamera, onOpenContinuingCamera, wordsWithSounds, soundsPresenter,
   } = props;
-  const isPicking = pickedLayerIds !== null;
+  const isPickingShots = pickedShot !== null;
+  const isPicking = pickedLayerIds !== null || isPickingShots;
   const drop = useMediaAssetDropTarget(dragFormat, SHOT_FILE_TYPES, (mediaId) => onDropFile(shot, mediaId));
-  const onCard = useMemo(() => {
-    const shown = (layers: ReadonlyArray<ShotLayer>) => (
-      isPicking || wholeVideoLayerIds.size === 0 ? layers : layers.filter((layer) => !wholeVideoLayerIds.has(layer.id))
-    );
-    return { own: shown(shot.layers), continuing: shown(shot.continuingLayers) };
-  }, [shot.layers, shot.continuingLayers, wholeVideoLayerIds, isPicking]);
-  const { broll, pictures, graphics, missing } = useShotLayers(onCard.own);
-  const continuing = useContinuingShotLayers(onCard.continuing);
+  const { broll, pictures, graphics, missing } = useShotLayers(shot.layers);
+  const continuing = useContinuingShotLayers(shot.continuingLayers);
   const brollProxy = useMediaAssetProxy(projectId, broll?.mediaId ?? null);
   const brollPoster = useShotPoster(brollSampler, brollProxy, broll?.inSec ?? 0);
   const videoPoster = useShotPoster(videoSampler, posterSource, shot.startSec);
@@ -238,6 +244,7 @@ export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
     <div
       className={CARD_CLASS}
       data-active={isActive || undefined}
+      data-picked={pickedShot === true || undefined}
       data-cut={span.isCutAway || undefined}
       data-drop-target={drop.isOver || undefined}
       {...(isInert ? {} : drop.handlers)}
@@ -245,6 +252,18 @@ export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
       onContextMenu={openAt('menu')}
       role="presentation"
     >
+      {isPickingShots && (
+        <button
+          type="button"
+          className={PICK_BUTTON_CLASS}
+          aria-pressed={pickedShot}
+          aria-label={`Select shot ${index + 1}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onPickShot(shot.id, event.shiftKey);
+          }}
+        />
+      )}
       <button
         type="button"
         className={POSTER_CLASS}
@@ -264,7 +283,17 @@ export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
       </button>
       <span className="flex-1 min-w-0 flex flex-col gap-1 py-0.5">
         <span className="flex items-center justify-between gap-2">
-          <span className={INDEX_CLASS}>{String(index + 1).padStart(2, '0')}</span>
+          <span className="flex items-center gap-1.5">
+            {isPickingShots && (
+              <span
+                className={`${PICK_BOX_CLASS} ${pickedShot ? 'bg-accent border-accent text-fg-on-accent' : 'border-edge-strong'}`}
+                aria-hidden
+              >
+                {pickedShot && <Check size={10} strokeWidth={3} />}
+              </span>
+            )}
+            <span className={INDEX_CLASS}>{String(index + 1).padStart(2, '0')}</span>
+          </span>
           <span className="flex items-center gap-1.5">
             {canEditTiming && !span.isCutAway && !isPicking ? (
               <button type="button" className={DURATION_BUTTON_CLASS} aria-label="Edit timing" onClick={openAt('timing')}>
@@ -309,9 +338,10 @@ export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
             );
           })}
         </p>
-        {(!isPicking || broll || pictures.length > 0 || graphics.length > 0 || continuing.length > 0) && (
+        {(!isPicking || broll || pictures.length > 0 || graphics.length > 0 || continuing.length > 0
+          || (isPickingShots && (cameraLabel !== null || continuingCamera !== null))) && (
           <span className="flex flex-wrap gap-1 pt-0.5">
-            {continuingCamera !== null && !isPicking && (
+            {continuingCamera !== null && (!isPicking || isPickingShots) && (
               <ShotAttachmentPill
                 label={continuingCamera.label}
                 icon={Video}
@@ -380,7 +410,7 @@ export const ShotCard = memo(function ShotCard(props: ShotCardProps) {
                 onOpen={pressLayer('graphic', layer.id)}
               />
             ))}
-            {cameraLabel !== null && !isPicking && (
+            {cameraLabel !== null && (!isPicking || isPickingShots) && (
               <ShotAttachmentPill label={cameraLabel} icon={Video} tone="ready" progress={null} note={null} onOpen={openAt('camera')} />
             )}
             {/* A layer whose file is gone has nothing to edit together: it is not picked, only removed on its own. */}

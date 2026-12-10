@@ -39,6 +39,10 @@ class FakePage {
   async answer(body: unknown): Promise<void> {
     await fetch(`${this.origin}/automation/answers?session=${TOKEN}`, { method: 'POST', body: JSON.stringify(body) });
   }
+
+  async step(body: unknown): Promise<void> {
+    await fetch(`${this.origin}/automation/steps?session=${TOKEN}`, { method: 'POST', body: JSON.stringify(body) });
+  }
 }
 
 /** A GET with the Host header of our choosing, which `fetch` does not allow. */
@@ -104,6 +108,24 @@ describe('LoopbackEditorServer', () => {
 
     expect(call).toMatchObject({ method: 'get_status', params: { detail: 1 } });
     expect(await result).toEqual({ status: 'ready' });
+    await reader.cancel();
+  });
+
+  it('passes on the steps the page says a call is at, until the call is answered', async () => {
+    const page = new FakePage(origin);
+    const reader = await page.connect();
+    await relay.connected(1_000);
+    const steps: string[] = [];
+
+    const result = relay.call('open_video', {}, 5_000, (step) => steps.push(step));
+    const call = await page.nextCall(reader);
+    await page.step({ id: call.id, step: 'downloading the Whisper model "small" (40%)' });
+    await page.step({ id: call.id + 1, step: 'a step of a call nobody made' });
+    await page.answer({ id: call.id, ok: true, result: { status: 'ready' } });
+    await page.step({ id: call.id, step: 'a step after the answer' });
+
+    expect(await result).toEqual({ status: 'ready' });
+    expect(steps).toEqual(['downloading the Whisper model "small" (40%)']);
     await reader.cancel();
   });
 

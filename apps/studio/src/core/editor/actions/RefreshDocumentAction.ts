@@ -6,7 +6,8 @@ import type { SheetScriptsSynchronizer } from '@core/sheets/services/SheetScript
  * Re-pipes every Section of the current Document according to its
  * `Section.kind` (which carries a Sheet id). Each section's segments are
  * merged and re-split per the sheet's current pipeline. No-op if
- * prerequisites aren't ready. Works on the editor's store, or on the
+ * prerequisites aren't ready, which it reports by returning false. Works
+ * on the editor's store, or on the
  * store it is handed, such as the store of a session the editor has
  * left.
  *
@@ -21,11 +22,11 @@ export class RefreshDocumentAction {
     private readonly scriptsSynchronizer: SheetScriptsSynchronizer,
   ) {}
 
-  execute(store: EditorStore = this.store): void {
+  execute(store: EditorStore = this.store): boolean {
     const { document, sheets, video, frameLayout, frozenSegments, decorationOverrides } = store.snapshot();
-    if (!document) return;
-    if (sheets.length === 0) return;
-    if (!frameLayout) return;
+    if (!document) return false;
+    if (sheets.length === 0) return false;
+    if (!frameLayout) return false;
 
     const syncedSheets = this.scriptsSynchronizer.sync(document, sheets);
     const next = this.deriver.derive(document, syncedSheets, {
@@ -40,5 +41,6 @@ export class RefreshDocumentAction {
       status: 'ready',
       ...(syncedSheets !== sheets ? { sheets: [...syncedSheets] } : {}),
     });
+    return true;
   }
 }

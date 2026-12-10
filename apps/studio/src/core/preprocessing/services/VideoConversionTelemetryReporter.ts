@@ -8,7 +8,7 @@ import type { TelemetryEventProperties } from '@shared/telemetry';
 /** One video offered the in-browser conversion, as the `video_conversion_*` events describe it. */
 export interface VideoConversionAttempt {
   readonly source: File;
-  /** The codec this browser refused. */
+  /** The video's codec: for a conversion offered for its codec, the one this browser refused. */
   readonly codec: string;
   readonly metadata: VideoSourceMetadata | null;
   readonly offer: VideoConversionOffer;
@@ -18,7 +18,7 @@ export interface VideoConversionAttempt {
  * Emits the `video_conversion_*` events and owns the shape of their
  * properties: every event of one attempt carries the same description
  * of the source, so the funnel from offer to finished conversion can
- * be read per codec, size and length.
+ * be read per reason, codec, size and length.
  *
  * Nothing here carries user content: the source is described by its
  * technical facts and never by its bytes or its file name.
@@ -89,6 +89,7 @@ export class VideoConversionTelemetryReporter {
   private attemptProperties({ source, codec, metadata, offer }: VideoConversionAttempt): TelemetryEventProperties {
     return {
       surface: this.surfaceLabel,
+      conversion_reason: offer.reason,
       video_codec: codec,
       video_size_mb: this.sizeMb(source),
       container_format: metadata?.containerFormat ?? null,

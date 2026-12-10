@@ -1,5 +1,6 @@
 import type { FootagePictureProvider } from '@tscaps/engine';
 import type { VideoLayout } from '@core/editor/domain/VideoState';
+import type { GraphicAssetLoader } from '@core/graphics/domain/GraphicAssetLoader';
 import type { GraphicMessage } from '@core/graphics/domain/GraphicMessage';
 import type { GraphicMessageLog } from '@core/graphics/store/GraphicMessageLog';
 import type { GraphicPlayerFactory } from '@core/graphics/domain/GraphicPlayerFactory';
@@ -28,7 +29,9 @@ interface HeldProvider {
  * its box on the frame, never stretched, its clock counting from where
  * its stretch starts.
  *
- * A layer whose graphic, box and stretch have not changed keeps the
+ * Its files are read through `assets` each time it opens.
+ *
+ * A layer whose graphic, its files, box and stretch have not changed keeps the
  * provider it was given, so whoever plays it can tell nothing changed and
  * keep playing it. What a graphic's code says goes to `messages`, under
  * its layer's id, starting over when its graphic does; the moments its
@@ -40,6 +43,7 @@ export class ShotGraphicFootageBuilder {
 
   constructor(
     private readonly players: GraphicPlayerFactory,
+    private readonly assets: GraphicAssetLoader,
     private readonly stages: ShotGraphicStageBuilder,
     private readonly messages: GraphicMessageLog,
     private readonly moments: ShotGraphicMomentRecorder,
@@ -56,13 +60,15 @@ export class ShotGraphicFootageBuilder {
   }
 
   private providerOf(layer: ShotGraphicLayer, stage: GraphicStage): FootagePictureProvider {
-    const key = JSON.stringify([layer.graphic.document, stage]);
+    const key = JSON.stringify([layer.graphic.document, layer.graphic.assets, stage]);
     const held = this.held.get(layer.id);
     if (held !== undefined && held.key === key) return held.provider;
     this.messages.restart(layer.id);
     const provider = new GraphicFootagePictureProvider(
       this.players,
+      this.assets,
       layer.graphic.document,
+      layer.graphic.assets,
       stage,
       (message: GraphicMessage) => this.messages.record(layer.id, message),
       (moments) => this.moments.record(layer.id, layer.graphic, moments),

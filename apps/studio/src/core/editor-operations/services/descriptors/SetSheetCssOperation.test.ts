@@ -17,6 +17,8 @@ import { UpdateSheetFiltersSvgOverrideAction } from '@core/sheets/actions/style/
 import { LinkedSheetsPropagationNotifier } from '@core/sheets/services/LinkedSheetsPropagationNotifier';
 import { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
 import { StyleControlCatalog } from '@core/templates/domain/definition/StyleControlCatalog';
+import type { TemplateAccessPolicy } from '@core/templates/domain/TemplateAccessPolicy';
+import { UnrestrictedTemplateAccessPolicy } from '@core/templates/services/UnrestrictedTemplateAccessPolicy';
 import { TemplateContractValidatorFactory } from '@core/templates/services/contract/TemplateContractValidatorFactory';
 import { StaticFileBuiltinSoundCatalog } from '@core/audio-mix/infrastructure/StaticFileBuiltinSoundCatalog';
 import { BUILTIN_SOUND_PACK } from '@core/audio-mix/infrastructure/BuiltinSoundPack';
@@ -44,7 +46,11 @@ function twoSheetProject(): EditorStore {
   return project.store([project.sheet('main', marked), project.sheet('hook', plain)]);
 }
 
-function operationOn(store: EditorStore, parser: SvgFilterDefinitionsParser = new SvgFilterDefinitionsParser()): SetSheetCssOperation {
+function operationOn(
+  store: EditorStore,
+  parser: SvgFilterDefinitionsParser = new SvgFilterDefinitionsParser(),
+  templateAccessPolicy: TemplateAccessPolicy = new UnrestrictedTemplateAccessPolicy(),
+): SetSheetCssOperation {
   const refs = new EditorRefParser();
   const sync = new LinkedSheetsSync(new LinkedSheetsPropagationNotifier());
   const contractValidator = new TemplateContractValidatorFactory(new StyleControlCatalog(new SimilarNameFinder()), new StaticFileBuiltinSoundCatalog(BUILTIN_SOUND_PACK, '/'))
@@ -59,6 +65,7 @@ function operationOn(store: EditorStore, parser: SvgFilterDefinitionsParser = ne
     project.inertRefresh(),
     new SheetCssWriteChecker(new CssWriteGate(), new CssMinifier(), new CssBlockSealer(), contractValidator, parser),
     new CaptionReflowDetector(),
+    templateAccessPolicy,
   );
 }
 
@@ -138,6 +145,23 @@ describe('set_sheet_css', () => {
     const reaching = await operation.run({ filtersSvg: '<svg><filter id="x"><feImage href="https://example.com/a.png"/></filter></svg>' });
 
     expect([unclosed.ok, reaching.ok]).toEqual([false, false]);
+    expect(store.snapshot()).toBe(before);
+  });
+
+  it('refuses editing CSS or filters when the sheet template restricts code access', async () => {
+    const store = twoSheetProject();
+    const before = store.snapshot();
+    const restricted: TemplateAccessPolicy = {
+      isRestricted: () => true,
+      canAccessCode: () => false,
+      canSaveCopy: () => false,
+    };
+    const operation = operationOn(store, filtersParser, restricted);
+
+    const cssResult = await operation.run({ css: '.word { color: gold; }', sheet: 'sheet:hook' });
+    const filtersResult = await operation.run({ filtersSvg: GLOW_FILTERS, sheet: 'sheet:hook' });
+
+    expect([cssResult.ok, filtersResult.ok]).toEqual([false, false]);
     expect(store.snapshot()).toBe(before);
   });
 });

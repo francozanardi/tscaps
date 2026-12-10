@@ -1,6 +1,7 @@
 import type { CaptionsTextEditTelemetryReporter } from '@core/captions/services/CaptionsTextEditTelemetryReporter';
 import type { Document, Segment } from '@tscaps/engine';
 import type { EditorStore } from '@core/editor/store/EditorStore';
+import type { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
 import type { RelocatedWordClamp } from '@core/captions/services/RelocatedWordClamp';
 
@@ -8,7 +9,10 @@ import type { RelocatedWordClamp } from '@core/captions/services/RelocatedWordCl
  * Applies a structural edit (split/merge line or segment, move words across
  * boundaries) to the current document, retags it, and freezes every segment
  * whose word composition differs from the pre-edit document so subsequent
- * style edits don't undo the manual layout the user just produced.
+ * style edits don't undo the manual layout the user just produced. Those
+ * segments also stop resting: the layout the person drew is theirs, not
+ * the template's apply-time rules', so its template's own rules decide
+ * whether one of its words stands out.
  *
  * A word carried over a segment boundary is pulled inside the window its
  * new segment may occupy. Two words of one segment are allowed to narrate
@@ -23,6 +27,7 @@ export class ApplyStructureEditAction {
     private readonly deriver: DocumentDeriver,
     private readonly relocatedWords: RelocatedWordClamp,
     private readonly textEditReporter: CaptionsTextEditTelemetryReporter,
+    private readonly applyTimeTags: ApplyTimeTagWriter,
   ) {}
 
   execute(editedDoc: Document): void {
@@ -33,9 +38,11 @@ export class ApplyStructureEditAction {
     const clamped = prevDoc
       ? this.relocatedWords.clamped(prevDoc, editedDoc, snap.video.duration)
       : editedDoc;
-    const retagged = this.deriver.retag(clamped);
-    const document = this.deriver.reapplyEffects(retagged, sheets, snap.video.duration, snap.decorationOverrides);
-    const newlyEditedIds = prevDoc ? this._newlyEditedSegmentIds(prevDoc, document) : new Set<string>();
+    const newlyEditedIds = prevDoc ? this._newlyEditedSegmentIds(prevDoc, clamped) : new Set<string>();
+    const released = this.applyTimeTags.releaseRest(clamped, newlyEditedIds);
+    const withEffects = this.deriver.reapplyEffects(released, sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const document = this.deriver.retag(withEffects, sheets, geometry);
 
     this.store.commit('Edit scenes');
     this.store.patch({ document, frozenSegments: snap.frozenSegments.withStructurallyEdited(newlyEditedIds) });

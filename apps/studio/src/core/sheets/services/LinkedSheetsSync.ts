@@ -127,6 +127,7 @@ export class LinkedSheetsSync {
       rotationConfig: source.rotationConfig,
       alignmentConfig: source.alignmentConfig,
       segmentSplitterConfigs: source.segmentSplitterConfigs,
+      derivedTaggerConfigs: source.derivedTaggerConfigs,
       lineSplitterConfig: source.lineSplitterConfig,
       modeLayouts: source.modeLayouts,
       effectConfigs: source.effectConfigs,

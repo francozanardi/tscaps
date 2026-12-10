@@ -12,6 +12,7 @@ import { SUPPORT_EMAIL } from '@ui/_shared/supportEmail';
 import { VideoDurationFormatter } from '@presentation/_shared/services/VideoDurationFormatter';
 import type { UnsupportedAudioCodecError } from '@core/videos/domain/errors/UnsupportedAudioCodecError';
 import type { UnsupportedVideoCodecError } from '@core/videos/domain/errors/UnsupportedVideoCodecError';
+import type { VideoDurationUnreadableError } from '@core/videos/domain/errors/VideoDurationUnreadableError';
 import type { ProjectVideoStoreFailedError } from '@core/projects/domain/errors/ProjectVideoStoreFailedError';
 import type { OriginalVideoUnavailableError } from '@core/videos/domain/errors/OriginalVideoUnavailableError';
 
@@ -73,6 +74,7 @@ export function getAppErrorTitle(error: AppError): string {
     case 'PreviewProxyGenerationFailedError': return "Couldn't build the precise preview";
     case 'PreviewLoadFailedError':           return "Couldn't load this video's preview";
     case 'UnsupportedVideoCodecError':       return "This video can't play in your browser";
+    case 'UnsupportedVideoEditListError':    return "This video can't be used as it is";
     case 'VideoConversionFailedError':       return "Couldn't convert this video";
     case 'VideoTrackMissingError':           return "This file doesn't have a video track";
     case 'UnsupportedAudioCodecError':       return "This video's audio can't play in your browser";
@@ -152,10 +154,11 @@ export function useAppErrorShortDescription(error: AppError): string {
     case 'PreviewProxyGenerationFailedError': return describeProxyFailure(reason);
     case 'PreviewLoadFailedError':           return "The video couldn't be loaded into the editor.";
     case 'UnsupportedVideoCodecError':       return "Your browser can't decode this video's format.";
+    case 'UnsupportedVideoEditListError':    return 'Its file has an edit list with more than one edit, which tscaps does not support yet.';
     case 'VideoConversionFailedError':       return "The video couldn't be converted in your browser.";
     case 'VideoTrackMissingError':           return "This file has no video track, so there is nothing to burn the captions into.";
     case 'UnsupportedAudioCodecError':       return "Your browser can't decode this video's audio.";
-    case 'VideoDurationUnreadableError':     return 'Playback and scrubbing may be limited. Adding the file again usually fixes it.';
+    case 'VideoDurationUnreadableError':     return isEmptyVideo(error) ? 'This file is empty: it has 0 bytes.' : 'Playback and scrubbing may be limited. Adding the file again usually fixes it.';
     case 'GraphicOpenFailedError':           return "The graphic's code did not start. Check its Code tab.";
     case 'GraphicFrameFailedError':          return "The graphic's code failed while drawing. Check its Code tab.";
     default: {
@@ -292,6 +295,7 @@ function describeMediaAssetType(type: MediaAssetTooLargeError['type']): string {
     case 'image': return 'a picture';
     case 'gif':   return 'a GIF';
     case 'audio': return 'an audio file';
+    case 'data':  return 'a data file';
   }
 }
 
@@ -375,10 +379,11 @@ export function AppErrorMessage({ error, isMobile = false }: AppErrorMessageProp
     case 'PreviewProxyGenerationFailedError': return <PreviewProxyGenerationFailedBody reason={reason} />;
     case 'PreviewLoadFailedError':           return <PreviewLoadFailedBody isMobile={isMobile} />;
     case 'UnsupportedVideoCodecError':       return <UnsupportedVideoCodecBody error={error as UnsupportedVideoCodecError} isMobile={isMobile} />;
+    case 'UnsupportedVideoEditListError':    return <UnsupportedVideoEditListBody />;
     case 'VideoConversionFailedError':       return <VideoConversionFailedBody isMobile={isMobile} />;
     case 'VideoTrackMissingError':           return <VideoTrackMissingBody />;
     case 'UnsupportedAudioCodecError':       return <UnsupportedAudioCodecBody error={error as UnsupportedAudioCodecError} isMobile={isMobile} />;
-    case 'VideoDurationUnreadableError':     return <VideoDurationUnreadableBody />;
+    case 'VideoDurationUnreadableError':     return <VideoDurationUnreadableBody empty={isEmptyVideo(error)} />;
     case 'GraphicOpenFailedError':
     case 'GraphicFrameFailedError':          return <GraphicFailedBody />;
     default: {
@@ -422,9 +427,26 @@ function UnsupportedVideoCodecBody({
 }
 
 /**
- * The experimental conversion of a video the browser cannot decode
- * stopped partway. Converting the file elsewhere is what still works,
- * so it comes first.
+ * The reader declined the conversion of a video whose edit list the
+ * editor cannot play. Another browser does not help, so no fallback
+ * bullet is offered: converting is the remedy, here or in the app that
+ * cut the video.
+ */
+function UnsupportedVideoEditListBody(): ReactElement {
+  return (
+    <ErrorBody
+      lead="Its file has an edit list with more than one edit, which tscaps does not support yet."
+      bullets={[
+        'Select Start again, then Convert video.',
+        'Export the video again from the app you cut it with.',
+      ]}
+    />
+  );
+}
+
+/**
+ * The in-browser conversion of a video stopped partway. Converting the
+ * file elsewhere is what still works, so it comes first.
  */
 function VideoConversionFailedBody({ isMobile }: { readonly isMobile: boolean }): ReactElement {
   const fallbackBullets = useEngineFallbackBullets(isMobile);
@@ -539,7 +561,21 @@ function GraphicFailedBody(): ReactElement {
   );
 }
 
-function VideoDurationUnreadableBody(): ReactElement {
+/** Whether the video whose length could not be read is a file with no bytes at all, which no remedy for a damaged file helps. */
+function isEmptyVideo(error: AppError): boolean {
+  return (error as VideoDurationUnreadableError).size === 0;
+}
+
+function VideoDurationUnreadableBody({ empty }: { readonly empty: boolean }): ReactElement {
+  if (empty) {
+    return (
+      <ErrorBody
+        lead="This file is empty: it has 0 bytes."
+        bullets={['Open the video in a video player to check that it plays.']}
+        support="mistake"
+      />
+    );
+  }
   return (
     <ErrorBody
       lead="Playback and scrubbing may be limited because we couldn't read the video's length."
@@ -641,22 +677,31 @@ function ExportFailedBody({ isMobile, reason, unreadableFrom }: {
       />
     );
   }
+  // The video is written to the browser's storage before it downloads,
+  // so there is no other drive to pick.
   if (reason === 'storage-full') {
     return (
       <ErrorBody
-        lead="There is not enough free space to save the video."
+        lead="There is not enough free space on this device to write the video."
         bullets={[
-          'Free up some space, then export again.',
-          ...(isMobile ? [] : ['Save the video to a different drive, such as a USB drive.']),
+          'Free up space on your device, then export again.',
+          'If you are in a private or incognito window, open tscaps in a regular one. Private windows get much less space.',
           'Export at a lower resolution. A smaller video needs less space.',
         ]}
       />
     );
   }
+  // Some browsers do not say when the disk ran out (Safari reports a full
+  // disk as a generic write failure), so a failure of unknown cause may
+  // be one, and the hint is offered rather than asserted.
   return (
     <ErrorBody
       lead="Something went wrong exporting your video."
-      bullets={['Keep your tab open and try again.', ...fallbackBullets]}
+      bullets={[
+        'Keep your tab open and try again.',
+        'Make sure your device has free space. The video is saved on it while it exports, and private or incognito windows get much less.',
+        ...fallbackBullets,
+      ]}
     />
   );
 }

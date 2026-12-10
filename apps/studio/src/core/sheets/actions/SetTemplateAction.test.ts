@@ -1,11 +1,12 @@
 import { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import { StructuralEquality } from '@core/_shared/services/StructuralEquality';
 import { CaptionModeAssigner } from '@core/caption-modes/services/CaptionModeAssigner';
 import { AssignCaptionModesAction } from '@core/caption-modes/actions/AssignCaptionModesAction';
 import { describe, expect, it } from 'vitest';
 import { Document, Line, Section, Segment, SvgFilterDefinitionsParser, Tag, TagConditionParser, TimeFragment, Word, type AlignmentConfig, type SvgFilterDefinitions } from '@tscaps/engine';
 import { FrozenSegmentSet } from '@core/captions/domain/FrozenSegmentSet';
 import { DocumentSheetElementResolver } from '@core/captions/services/DocumentSheetElementResolver';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import { EditorStore } from '@core/editor/store/EditorStore';
 import { Sheet } from '@core/sheets/domain/Sheet';
 import { StyleValues } from '@core/sheets/domain/StyleValues';
@@ -126,13 +127,14 @@ const noElementsResolver: SheetElementResolver = { elementsOf: () => new Set() }
 function actionOn(store: EditorStore, elements: SheetElementResolver = noElementsResolver): SetTemplateAction {
   return new SetTemplateAction(
     store,
-    { execute: () => {} } as unknown as RefreshDocumentAction,
+    { execute: () => {} } as unknown as RunApplyTimeRulesAction,
     { execute: () => {} } as unknown as RecordTemplateUseAction,
     { capture: () => {} } as unknown as Telemetry,
     new LinkedSheetsSync(new LinkedSheetsPropagationNotifier()),
     elements,
     new TemplateSoundPlacer(new AudioClipDefaults(), new TagConditionParser()),
     new AssignCaptionModesAction(new CaptionModeAssigner(new ModeMatcherRegistry(new TagConditionParser()))),
+    new StructuralEquality(),
   );
 }
 
@@ -390,6 +392,7 @@ describe('picking a template that designs a mode beyond its body', () => {
       legend: null,
       matchers: [{ type: 'tag-condition', condition: 'hook or peak' } as ModeMatcherConfig],
       segmentSplitterConfigs: [],
+      derivedTaggerConfigs: [],
       lineSplitter: NO_LINE_SPLITTER,
     }],
   }, [tap]);

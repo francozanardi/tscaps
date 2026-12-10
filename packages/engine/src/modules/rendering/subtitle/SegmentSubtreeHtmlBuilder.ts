@@ -324,6 +324,7 @@ export class SegmentSubtreeHtmlBuilder {
     const wordVars = {
       ...word.getCssVariables(t, { segTime, indexInLine }),
       ...style.elementMeasures.varsFor(CssVariable.WORD_WIDTH_EM, word.id),
+      ...style.elementMeasures.offsetVarsFor(word.id),
     };
     const overrideStyle = style.inlineStyleEmitter.serializeStyles(style.subtreeOverrides.get(word.id)?.inlineStyles);
     const decorationHtml = fragment.carriesWordTail && this.shouldEmitInlineDecoration(style, word)

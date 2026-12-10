@@ -167,7 +167,7 @@ The `templateId` parameter in `POST /v1/automation-jobs` specifies the typograph
   - `vera`: Clean business style with dark backing strip and vibrant blue active pill.
   - `sara`: Historic literary serif with gentle fade-in and scale accents.
 
-For the full catalog of built-in templates, each with a description of its look and what it suits, consult `references/templates.md`.
+For the full catalog of built-in templates, each with a description of its look and what it suits, consult `references/templates.md`. With an API key, `GET https://api.tscaps.io/v1/caption-templates` returns the same list live, plus the templates saved to the account; an ID it does not list is refused at `POST /v1/automation-jobs` with `404` and code `caption-template-not-found`.
 
 ### Custom Templates (Creating or Modifying a Style)
 

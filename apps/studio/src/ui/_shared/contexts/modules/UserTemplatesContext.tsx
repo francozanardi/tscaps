@@ -16,6 +16,10 @@ export interface UserTemplatesContextValue {
   delete: (id: string) => Promise<void>;
   rename: (id: string, newName: string) => Promise<UserTemplate>;
   overwrite: (id: string, sheet: Sheet) => Promise<UserTemplate>;
+  exportTemplate: (id: string) => void;
+  importTemplate: (file: File) => Promise<UserTemplate>;
+  /** Whether saving `sheet` as a template would keep something its current template does not already hold. */
+  hasUnsavedChanges: (sheet: Sheet) => boolean;
   validateName: (raw: string) => string | null;
   nameMaxLength: number;
 }
@@ -50,6 +54,9 @@ export function UserTemplatesProvider({ value, children }: UserTemplatesProvider
         delete: (id) => value.actions.delete.execute(id),
         rename: (id, newName) => value.actions.rename.execute(id, newName),
         overwrite: (id, sheet) => value.actions.overwrite.execute(id, sheet),
+        exportTemplate: (id) => value.actions.exportTemplate.execute(id),
+        importTemplate: (file) => value.actions.importTemplate.execute(file),
+        hasUnsavedChanges: (sheet) => value.unsavedChangesDetector.hasUnsavedChanges(sheet),
         validateName: (raw) => value.nameValidator.validate(raw),
         nameMaxLength: value.nameValidator.maxLength,
       }}

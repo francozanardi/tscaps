@@ -14,7 +14,7 @@ export class LineSplitterRegistry {
     this.register(new BalancedLineSplitterDescriptor());
     this.register(new BalancedPixelWidthLineSplitterDescriptor());
     this.register(new FixedTailLineSplitterDescriptor());
-    this.register(new IsolatedWordLineSplitterDescriptor(tagConditionParser));
+    this.register(new IsolatedWordLineSplitterDescriptor());
   }
 
   get(type: LineSplitterConfig['type']): LineSplitterDescriptor {

@@ -9,7 +9,8 @@ import type { MediaAssetType } from '@core/media/domain/MediaAssetType';
 import type { ResolvedShot } from '@core/shots/domain/ResolvedShot';
 import type { ShotPartition } from '@core/shots/domain/ShotPartition';
 import { MediaAssetDragFormat } from '@presentation/media/services/MediaAssetDragFormat';
-import { ShotLayerSelectionModeController } from '@presentation/shots/controllers/ShotLayerSelectionModeController';
+import { ShotsPanelSelectionModeController } from '@presentation/shots/controllers/ShotsPanelSelectionModeController';
+import { BulkModeTelemetryReporter } from '@presentation/telemetry/services/BulkModeTelemetryReporter';
 import { SelectableShotLayerReader } from '@presentation/shots/services/SelectableShotLayerReader';
 import { ShotLayerLabels } from '@presentation/shots/services/ShotLayerLabels';
 import { ShotLayerSelectMenu } from '@presentation/shots/services/ShotLayerSelectMenu';
@@ -24,10 +25,12 @@ import type { ShotLayerDurationData } from '@ui/pages/editor/features/shots/comp
 import type { ShotFileLayer } from '@core/shots/domain/ShotLayer';
 import { PICTURE_FILE_TYPES, VIDEO_FILE_TYPES } from '@ui/pages/editor/features/shots/shotFileAccept';
 import { ShotWordPopover } from '@ui/pages/editor/features/shots/components/ShotWordPopover';
-import { ShotsWholeVideoRow } from '@ui/pages/editor/features/shots/components/ShotsWholeVideoRow';
 import { ShotsActionsPopover } from '@ui/pages/editor/features/shots/components/ShotsActionsPopover';
-import { ShotLayerSelectionHeader } from '@ui/pages/editor/features/shots/components/ShotLayerSelectionHeader';
-import { ShotLayerSelectionBar } from '@ui/pages/editor/features/shots/components/ShotLayerSelectionBar';
+import { ShotsPanelSelectionHeader } from '@ui/pages/editor/features/shots/components/ShotsPanelSelectionHeader';
+import { ShotsPanelSelectionBar } from '@ui/pages/editor/features/shots/components/ShotsPanelSelectionBar';
+import { ShotLayerSelectionActionsPopover } from '@ui/pages/editor/features/shots/components/ShotLayerSelectionActionsPopover';
+import { ShotSelectionActionsPopover } from '@ui/pages/editor/features/shots/components/ShotSelectionActionsPopover';
+import { useTelemetry } from '@ui/_shared/contexts/modules/TelemetryContext';
 import { useVideoFrameSampler } from '@ui/pages/editor/features/shots/hooks/useVideoFrameSampler';
 import { useActiveShotId } from '@ui/pages/editor/features/shots/hooks/useActiveShotId';
 import { useShotPlayback } from '@ui/pages/editor/features/shots/hooks/useShotPlayback';
@@ -110,7 +113,9 @@ const REPROPOSE_WARNING =
  *
  * Layers can also be picked several at a time, from the header's menu:
  * then the pills pick instead of open, and a bar under the list edits
- * or removes every layer picked at once.
+ * or removes every layer picked at once. Shots can be picked the same
+ * way, a press on a card picking it, to set their camera at once. One
+ * mode at a time: entering one leaves the other.
  */
 export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
   const { originalDocument, originalSheets, originalDecorationOverrides, shots, videoDurationSec, pictureChangesSec, posterSource, videoAspectRatio, isPlaying, projectId } = props;
@@ -179,38 +184,77 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
   const timeMap = useRenderTimeMap();
   const shotLengths = useMemo(() => ShotOutputLengths.of(resolved, timeMap), [resolved, timeMap]);
   // What shows over the whole video is said once, above the shots, and left off the cards.
-  const wholeVideoLayers = useMemo(() => partition.wholeVideoLayers(), [partition]);
-  const wholeVideoLayerIds = useMemo(() => new Set(wholeVideoLayers.map((layer) => layer.id)), [wholeVideoLayers]);
   const videoSampler = useVideoFrameSampler();
   const brollSampler = useVideoFrameSampler();
   // The card that reads as picked is always the one playing, so an edit
   // from a popover never looks like it landed on another shot.
   const activeShotId = useActiveShotId(partition);
 
-  const layerSelection = useMemo(() => new ShotLayerSelectionModeController(), []);
+  const telemetry = useTelemetry();
+  const layerTelemetry = useMemo(() => new BulkModeTelemetryReporter(telemetry), [telemetry]);
+  const shotTelemetry = useMemo(() => new BulkModeTelemetryReporter(telemetry), [telemetry]);
+
+  const layerSelection = useMemo(() => new ShotsPanelSelectionModeController(), []);
   const subscribeToLayerSelection = useCallback((notify: () => void) => layerSelection.subscribe(notify), [layerSelection]);
   const layerSelectionSnapshot = useSyncExternalStore(subscribeToLayerSelection, () => layerSelection.snapshot());
   const selectableReader = useMemo(() => new SelectableShotLayerReader(services.layerAssets), [services]);
   const selectable = useMemo(() => selectableReader.read(partition, media), [selectableReader, partition, media]);
+  const layerOrder = useMemo(() => selectable.map((layer) => layer.layerId), [selectable]);
   // What is picked is always what is there: an undo, a removal or a deleted file takes it out.
-  useEffect(() => layerSelection.retain(selectable), [layerSelection, selectable]);
+  useEffect(() => layerSelection.retain(layerOrder), [layerSelection, layerOrder]);
   const isPickingLayers = layerSelectionSnapshot.isActive;
   const picked = useMemo(
-    () => (layerSelectionSnapshot.isActive ? layerSelection.selectedIn(selectable) : []),
-    [layerSelection, layerSelectionSnapshot, selectable],
+    () => (layerSelectionSnapshot.isActive ? selectable.filter((layer) => layerSelectionSnapshot.selectedIds.has(layer.layerId)) : []),
+    [layerSelectionSnapshot, selectable],
   );
   const selectOptions = useMemo(
-    () => SELECT_MENU.optionsFor(selectable, layerSelectionSnapshot.selectedLayerIds),
+    () => SELECT_MENU.optionsFor(selectable, layerSelectionSnapshot.selectedIds),
     [selectable, layerSelectionSnapshot],
   );
+
+  const shotSelection = useMemo(() => new ShotsPanelSelectionModeController(), []);
+  const subscribeToShotSelection = useCallback((notify: () => void) => shotSelection.subscribe(notify), [shotSelection]);
+  const shotSelectionSnapshot = useSyncExternalStore(subscribeToShotSelection, () => shotSelection.snapshot());
+  const shotOrder = useMemo(() => resolved.map((shot) => shot.id), [resolved]);
+  // A join or a recalculation takes a picked shot away with it.
+  useEffect(() => shotSelection.retain(shotOrder), [shotSelection, shotOrder]);
+  const isPickingShots = shotSelectionSnapshot.isActive;
+  const pickedShotIds = useMemo(
+    () => (shotSelectionSnapshot.isActive ? shotSelection.selectedIn(shotOrder) : []),
+    [shotSelection, shotSelectionSnapshot, shotOrder],
+  );
+
+  const stopPickingLayers = useCallback(() => {
+    if (!layerSelection.snapshot().isActive) return;
+    layerTelemetry.exited('layers');
+    layerSelection.exit();
+  }, [layerSelection, layerTelemetry]);
+  const stopPickingShots = useCallback(() => {
+    if (!shotSelection.snapshot().isActive) return;
+    shotTelemetry.exited('shots');
+    shotSelection.exit();
+  }, [shotSelection, shotTelemetry]);
   const startPickingLayers = useCallback(() => {
     setOpenShot(null);
     setOpenWord(null);
+    stopPickingShots();
     layerSelection.enter();
-  }, [layerSelection]);
+    layerTelemetry.entered('layers');
+  }, [layerSelection, layerTelemetry, stopPickingShots]);
+  const startPickingShots = useCallback(() => {
+    setOpenShot(null);
+    setOpenWord(null);
+    stopPickingLayers();
+    shotSelection.enter();
+    shotTelemetry.entered('shots');
+  }, [shotSelection, shotTelemetry, stopPickingLayers]);
   const pickLayer = useCallback(
-    (layerId: string, extendRange: boolean) => layerSelection.press(layerId, extendRange, selectable),
-    [layerSelection, selectable],
+    (layerId: string, extendRange: boolean) => layerSelection.press(layerId, extendRange, layerOrder),
+    [layerSelection, layerOrder],
+  );
+  const pickShot = useCallback(
+    (shotId: string, extendRange: boolean) => shotSelection.press(shotId, extendRange, shotOrder),
+    [shotSelection, shotOrder],
   );
 
   const [parentRef, scrollEl] = useScrollParent();
@@ -226,9 +270,8 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
   // nothing, and must not keep the list held.
   const shotPopoverNode = openShot ? shotPopover(openShot) : null;
   const wordPopoverNode = openWord ? wordPopover(openWord) : null;
-  const shotIds = useMemo(() => resolved.map((shot) => shot.id), [resolved]);
   useVirtualListAutoScroll({
-    virtualizer, scrollReady: !!scrollEl, itemIds: shotIds, activeId: activeShotId, isPlaying,
+    virtualizer, scrollReady: !!scrollEl, itemIds: shotOrder, activeId: activeShotId, isPlaying,
     // A popover is anchored where it was opened: moving the list under it
     // would leave it pointing at a different shot.
     scrollRequest, holdStill: shotPopoverNode !== null || wordPopoverNode !== null, isVisible,
@@ -270,11 +313,6 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
     },
     [select, partition],
   );
-  // A layer over the whole video is asked about above the shots: the first shot holds it, and no card was pressed.
-  const openWholeVideoLayer = useCallback((layerId: string, screen: ShotSettingsScreen, point: { x: number; y: number }) => {
-    const holder = partition.shotHolding(layerId);
-    if (holder !== null) setOpenShot({ shotId: holder.id, point, screen, layerId, pressedShotId: '' });
-  }, [partition]);
   // A shot is inspected as a whole in the element inspector, on the page asked for, the playhead taken to it so
   // its camera is on screen.
   const openShotInspector = useCallback((shot: ResolvedShot, page: 'camera' | 'sound') => {
@@ -312,6 +350,33 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
       (error: unknown) => appNoticeChannel.publish(error as AppError),
     );
   }, [mediaModule, showFile, appNoticeChannel]);
+  // Over the shots picked, the graphic of the first stretch opens to edit, as one added from a card does.
+  const addGraphicOverPicked = useCallback(() => {
+    const [layerId] = actions.addGraphic.overShots(pickedShotIds, services.graphicPresets.starter());
+    const first = resolved.find((shot) => shot.id === pickedShotIds[0]);
+    if (layerId === undefined || first === undefined) return;
+    shotTelemetry.actionApplied('shots', 'graphic', pickedShotIds.length);
+    editLayer(first.startSec, layerId);
+  }, [actions, services, pickedShotIds, resolved, shotTelemetry, editLayer]);
+  const showPictureOverPicked = useCallback((mediaId: string) => {
+    shotTelemetry.actionApplied('shots', 'picture', pickedShotIds.length);
+    const first = resolved.find((shot) => shot.id === pickedShotIds[0]);
+    if (first !== undefined) select(first);
+    actions.showFile.overShots(pickedShotIds, mediaId, 'selection').catch((error: unknown) => appNoticeChannel.publish(error as AppError));
+  }, [actions, pickedShotIds, resolved, select, shotTelemetry, appNoticeChannel]);
+  const uploadPictureOverPicked = useCallback((file: File) => {
+    mediaModule.actions.import.execute(file, 'project', 'shot-upload', PICTURE_FILE_TYPES).then(
+      (added) => showPictureOverPicked(added.id),
+      (error: unknown) => appNoticeChannel.publish(error as AppError),
+    );
+  }, [mediaModule, showPictureOverPicked, appNoticeChannel]);
+  // The video's first shot opens on no cut, so it has no transition to set.
+  const transitionShotIds = useMemo(() => pickedShotIds.filter((shotId) => shotId !== shotOrder[0]), [pickedShotIds, shotOrder]);
+  const pickedShotLayerIds = useMemo(() => {
+    const picked = new Set(pickedShotIds);
+    return partition.list().filter((shot) => picked.has(shot.id)).flatMap((shot) => shot.layers.map((layer) => layer.id));
+  }, [partition, pickedShotIds]);
+  const pictureChoices = useMemo(() => media.list().filter((asset) => PICTURE_FILE_TYPES.includes(asset.type)), [media]);
   const retryFile = useRetryMediaAsset();
   // Seeking there too puts the result on screen at once.
   const dropFile = useCallback((shot: ResolvedShot, mediaId: string) => {
@@ -332,7 +397,9 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
       ) : (
         <>
           {isPickingLayers ? (
-            <ShotLayerSelectionHeader onClose={() => layerSelection.exit()} />
+            <ShotsPanelSelectionHeader title="Select layers" hint="Click to select. Shift-click for a range." onClose={stopPickingLayers} />
+          ) : isPickingShots ? (
+            <ShotsPanelSelectionHeader title="Select shots" hint="Click a shot to select it. Shift-click for a range." onClose={stopPickingShots} />
           ) : (
             // The buttons drop under the slider where the panel is too narrow for both.
             <div className="pb-2.5 mb-1 border-b border-edge-subtle flex flex-wrap items-center gap-x-1 gap-y-1">
@@ -357,6 +424,7 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
                   }}
                 />
                 <ShotsActionsPopover
+                  onSelectShots={startPickingShots}
                   hasLayers={selectable.length > 0}
                   onSelectLayers={startPickingLayers}
                   canRecalculate={!shots.isEmpty()}
@@ -364,14 +432,6 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
                 />
               </div>
             </div>
-          )}
-          {!isPickingLayers && (
-            <ShotsWholeVideoRow
-              layers={wholeVideoLayers}
-              shotLengthsSec={shotLengths.list()}
-              durationSec={shotLengths.totalSec()}
-              onOpen={openWholeVideoLayer}
-            />
           )}
           <div ref={parentRef} style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
             {virtualizer.getVirtualItems().map(({ index, start }) => {
@@ -403,11 +463,12 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
                     onOpenWord={openWordAt}
                     dragFormat={DRAG_FORMAT}
                     onDropFile={dropFile}
-                    pickedLayerIds={isPickingLayers ? layerSelectionSnapshot.selectedLayerIds : null}
+                    pickedLayerIds={isPickingLayers ? layerSelectionSnapshot.selectedIds : null}
                     onPickLayer={pickLayer}
+                    pickedShot={isPickingShots ? shotSelectionSnapshot.selectedIds.has(shot.id) : null}
+                    onPickShot={pickShot}
                     onOpenContinuingLayer={openContinuingLayer}
                     layerShotNumbers={layerShotNumbers}
-                    wholeVideoLayerIds={wholeVideoLayerIds}
                     cameraLabel={cameraLabelOf(shot.id)}
                     continuingCamera={continuingCameraOf(shot.id)}
                     onOpenContinuingCamera={openContinuingCamera}
@@ -419,14 +480,56 @@ export const ShotsTab = memo(function ShotsTab(props: ShotsTabProps) {
             })}
           </div>
           {isPickingLayers && (
-            <ShotLayerSelectionBar
+            <ShotsPanelSelectionBar
               countLabel={LABELS.countOf(picked.map((layer) => layer.kind))}
               selectionCount={picked.length}
-              selectOptions={selectOptions}
-              onSelect={(layerIds) => layerSelection.selectOnly(layerIds, selectable)}
-              onEditTogether={() => overlaySelection.pickShotLayers(picked.map((layer) => layer.layerId))}
-              onRemove={() => actions.removeLayers.execute(picked.map((layer) => layer.layerId), 'selection')}
-              onDone={() => layerSelection.exit()}
+              onDone={stopPickingLayers}
+              actions={(
+                <ShotLayerSelectionActionsPopover
+                  hasSelection={picked.length > 0}
+                  selectOptions={selectOptions}
+                  onSelect={(layerIds) => layerSelection.selectOnly(layerIds, layerOrder)}
+                  onEditTogether={() => {
+                    layerTelemetry.actionApplied('layers', 'edit-together', picked.length);
+                    overlaySelection.pickShotLayers(picked.map((layer) => layer.layerId));
+                  }}
+                  onRemove={() => {
+                    layerTelemetry.actionApplied('layers', 'remove', picked.length);
+                    actions.removeLayers.execute(picked.map((layer) => layer.layerId), 'selection');
+                  }}
+                />
+              )}
+            />
+          )}
+          {isPickingShots && (
+            <ShotsPanelSelectionBar
+              countLabel={`${pickedShotIds.length} ${pickedShotIds.length === 1 ? 'shot' : 'shots'}`}
+              selectionCount={pickedShotIds.length}
+              onDone={stopPickingShots}
+              actions={(
+                <ShotSelectionActionsPopover
+                  selectionCount={pickedShotIds.length}
+                  shotCount={shotOrder.length}
+                  onCamera={() => {
+                    shotTelemetry.actionApplied('shots', 'camera', pickedShotIds.length);
+                    workspace.requestInspectorPage('camera');
+                    overlaySelection.pickShots(pickedShotIds);
+                  }}
+                  onAddGraphic={addGraphicOverPicked}
+                  pictureChoices={pictureChoices}
+                  onPickPicture={(mediaId) => showPictureOverPicked(mediaId)}
+                  onUploadPicture={uploadPictureOverPicked}
+                  transitionShotIds={transitionShotIds}
+                  onTransition={() => shotTelemetry.actionApplied('shots', 'transition', transitionShotIds.length)}
+                  layerCount={pickedShotLayerIds.length}
+                  onRemoveLayers={() => {
+                    shotTelemetry.actionApplied('shots', 'remove', pickedShotIds.length);
+                    actions.removeLayers.execute(pickedShotLayerIds, 'selection');
+                  }}
+                  onSelectAll={() => shotSelection.selectOnly(shotOrder, shotOrder)}
+                  onClear={() => shotSelection.selectOnly([], shotOrder)}
+                />
+              )}
             />
           )}
         </>

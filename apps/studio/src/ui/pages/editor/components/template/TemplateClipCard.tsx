@@ -1,6 +1,7 @@
-import { memo, useCallback, useRef, useState } from 'react';
-import { Check, Star } from 'lucide-react';
+import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
 import type { Template } from '@core/templates/domain/Template';
+import { TemplateFavoriteButton } from '@ui/pages/editor/components/template/TemplateFavoriteButton';
 import { TemplateNewBadge } from '@ui/pages/editor/components/template/TemplateNewBadge';
 
 interface TemplateClipCardProps {
@@ -22,6 +23,8 @@ interface TemplateClipCardProps {
   isFavorite: boolean;
   /** Recently added to the gallery; the card carries a "New" mark. */
   isNew: boolean;
+  /** Optional corner mark overlaid on the card. */
+  badge?: ReactNode;
   onSelect: (template: Template) => void;
   onToggleFavorite: (templateId: string) => void;
 }
@@ -63,6 +66,7 @@ export const TemplateClipCard = memo(function TemplateClipCard({
   isSelected,
   isFavorite,
   isNew,
+  badge,
   onSelect,
   onToggleFavorite,
 }: TemplateClipCardProps) {
@@ -138,19 +142,12 @@ export const TemplateClipCard = memo(function TemplateClipCard({
         </span>
       )}
 
-      <button
-        type="button"
-        onClick={() => onToggleFavorite(template.metadata.id)}
-        aria-pressed={isFavorite}
-        aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-        className={
-          isFavorite
-            ? 'absolute top-1 right-1 p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-accent cursor-pointer transition-colors duration-quick ease-standard hover:bg-surface-1 focus-visible:outline-none focus-visible:bg-surface-1'
-            : 'absolute top-1 right-1 p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-fg-faint cursor-pointer [@media(hover:hover)]:opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-[opacity,color,background-color] duration-quick ease-standard hover:text-fg-secondary hover:bg-surface-1 focus-visible:outline-none focus-visible:text-fg-secondary focus-visible:bg-surface-1'
-        }
-      >
-        <Star size={14} strokeWidth={2.25} fill={isFavorite ? 'currentColor' : 'none'} />
-      </button>
+      {badge}
+
+      <TemplateFavoriteButton
+        isFavorite={isFavorite}
+        onToggle={() => onToggleFavorite(template.metadata.id)}
+      />
     </div>
   );
 });

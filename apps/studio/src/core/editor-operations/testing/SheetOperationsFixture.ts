@@ -31,6 +31,7 @@ import { RoleSheetProvisioner } from '@core/sheets/services/RoleSheetProvisioner
 import { RoleTemplatePicker } from '@core/sheets/services/RoleTemplatePicker';
 import { SheetColorPalette } from '@core/sheets/services/SheetColorPalette';
 import type { Telemetry } from '@core/telemetry/domain/Telemetry';
+import { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 
 const NO_TELEMETRY: Telemetry = { capture: () => {} };
 
@@ -53,7 +54,8 @@ export class SheetOperationsFixture {
   constructor() {
     const template = this.project.template({
       id: 'plain',
-      lineSplitter: { type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 },
+      derivedTaggers: [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 0.8 }],
+      lineSplitter: { type: 'isolated-word' },
       effects: [
         { type: 'emoji', enabled: false, placement: 'segment-below', size: 1.8, gap: 0.1 },
         { type: 'smart_lowercase', enabled: false },
@@ -78,7 +80,7 @@ export class SheetOperationsFixture {
       unlink: new UnlinkSheetAction(this.store),
       delete: new DeleteSheetAction(this.store, refresh),
       createSpeaker: new CreateSpeakerSheetAction(this.store, refresh, new SheetColorPalette(), sync, runMatcher, new SpeakerSheetMatcher(), NO_TELEMETRY),
-      applyStructureEdit: new ApplyStructureEditAction(this.store, deriver, new RelocatedWordClamp(new WordTimeBounds(), new SegmentTimeBounds(new SegmentHardTime())), new CaptionsTextEditTelemetryReporter(NO_TELEMETRY, this.store)),
+      applyStructureEdit: new ApplyStructureEditAction(this.store, deriver, new RelocatedWordClamp(new WordTimeBounds(), new SegmentTimeBounds(new SegmentHardTime())), new CaptionsTextEditTelemetryReporter(NO_TELEMETRY, this.store), new ApplyTimeTagWriter()),
       deleteWords: new DeleteWordsAction(this.store, deriver, new CaptionsTextEditTelemetryReporter(NO_TELEMETRY, this.store)),
     };
     this.sheetCreationOptions = new SheetCreationOptionFinder(new SpeakerSheetMatcher());

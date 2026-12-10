@@ -32,10 +32,11 @@ export class RedistributeSegmentWordsAction {
     if (!updated) return;
 
     const newDoc = this._spliceSegment(document, idx, updated);
-    const retagged = this.deriver.retag(newDoc);
-    const withEffects = this.deriver.reapplyEffects(retagged, sheets, snap.video.duration, snap.decorationOverrides);
+    const withEffects = this.deriver.reapplyEffects(newDoc, sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const retagged = this.deriver.retag(withEffects, sheets, geometry);
     this.store.commit('Redistribute word times', 'redistribute-words:' + segmentId);
-    this.store.patch({ document: withEffects });
+    this.store.patch({ document: retagged });
   }
 
   private _redistribute(segment: Segment, pace: NarrationPace, span: number): Segment | null {

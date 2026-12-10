@@ -20,17 +20,19 @@ export interface BrowserChoice {
  * and in Playwright's own Chromium where there is none.
  */
 export class BrowserLauncherChooser {
+  /** `profileFolder` is where a browser launched through Playwright keeps its profile between sessions. */
   constructor(
     private readonly finder: ChromiumExecutableFinder,
     private readonly platform: NodeJS.Platform,
     private readonly environment: NodeJS.ProcessEnv,
+    private readonly profileFolder: string,
   ) {}
 
   choose(choice: BrowserChoice): BrowserLauncher {
     const executable = choice.executable ?? this.finder.find();
     // Headless runs through Playwright either way; driving the installed browser spares downloading its own Chromium.
-    if (choice.headless || !this.hasScreen()) return new PlaywrightBrowserLauncher(true, executable);
-    if (executable === null) return new PlaywrightBrowserLauncher(false, null);
+    if (choice.headless || !this.hasScreen()) return new PlaywrightBrowserLauncher(true, executable, this.profileFolder);
+    if (executable === null) return new PlaywrightBrowserLauncher(false, null, this.profileFolder);
     return new SystemBrowserLauncher(executable, choice.extraArgs);
   }
 

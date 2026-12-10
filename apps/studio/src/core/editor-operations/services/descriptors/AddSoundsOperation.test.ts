@@ -152,7 +152,7 @@ describe('add_sounds', () => {
       maxShotSec: 4,
       shots: [{ id: 'a', startSec: 0, layers: [{ id: 'card', graphic: {
         document: { html: '<p>4</p>', css: '', js: '' }, fields: [], params: {}, aspectRatio: 2,
-        moments: [{ id: 'land', label: 'The number lands', sec: 0.12 }], presetId: null, hidesCaptions: false,
+        moments: [{ id: 'land', label: 'The number lands', sec: 0.12 }], presetId: null, hidesCaptions: false, assets: {},
       } }] }],
     });
     const { store, operation } = setUp(EVERY_TWO_SECONDS, shots);

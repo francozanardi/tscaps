@@ -37,7 +37,7 @@ describe('a v30 project', () => {
 
     expect(shots.findLayer('layer-1')).toEqual({
       id: 'layer-1',
-      graphic: { document: { html: '<p>Hi</p>', css: '', js: '' }, fields: [], params: {}, aspectRatio: 4, moments: [], presetId: null, hidesCaptions: false },
+      graphic: { document: { html: '<p>Hi</p>', css: '', js: '' }, fields: [], params: {}, aspectRatio: 4, moments: [], presetId: null, hidesCaptions: false, assets: {} },
     });
   });
 });

@@ -1,5 +1,6 @@
 import { Document, Segment } from '@tscaps/engine';
 import type { EditorStore } from '@core/editor/store/EditorStore';
+import type { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 import type { DocumentDeriver } from '@core/editor/services/DocumentDeriver';
 import type { CharOwnership } from '@core/captions/domain/CharOwnership';
 import { SegmentRecompiler, type NeighborWindow } from '@core/captions/services/SegmentRecompiler';
@@ -8,7 +9,9 @@ import { CutAwareDocumentBuilder } from '@core/cuts/services/CutAwareDocumentBui
 /**
  * `Backspace` at the start of a scene merges it with the previous visible one;
  * `Delete` at the end merges with the next visible one. Cross-section merges are
- * allowed — the predecessor's section kind wins.
+ * allowed — the predecessor's section kind wins. The merged scene is the
+ * person's shape, so it stops resting and its template's own rules decide
+ * whether a word of it stands out.
  */
 export class MergeSegmentWithSiblingAction {
   private readonly recompiler = new SegmentRecompiler();
@@ -17,6 +20,7 @@ export class MergeSegmentWithSiblingAction {
     private readonly store: EditorStore,
     private readonly deriver: DocumentDeriver,
     private readonly videoDurationProvider: () => number,
+    private readonly applyTimeTags: ApplyTimeTagWriter,
     private readonly cutAwareDocumentBuilder: CutAwareDocumentBuilder = new CutAwareDocumentBuilder(),
   ) {}
 
@@ -61,15 +65,19 @@ export class MergeSegmentWithSiblingAction {
     const leadSegment = isCurrentLead ? recompiled : flat[partnerIdx]!;
     const followerSegment = isCurrentLead ? flat[partnerIdx]! : recompiled;
 
-    const mergedDoc = this._mergeSegments(document, leadId, followerId, leadSegment, followerSegment);
-    const retagged = this.deriver.retag(mergedDoc);
-    const withEffects = this.deriver.reapplyEffects(retagged, sheets, snap.video.duration, snap.decorationOverrides);
+    const mergedDoc = this.applyTimeTags.releaseRest(
+      this._mergeSegments(document, leadId, followerId, leadSegment, followerSegment),
+      new Set([leadId]),
+    );
+    const withEffects = this.deriver.reapplyEffects(mergedDoc, sheets, snap.video.duration, snap.decorationOverrides);
+    const geometry = snap.frameLayout ? { videoWidth: snap.frameLayout.width, videoHeight: snap.frameLayout.height } : null;
+    const retagged = this.deriver.retag(withEffects, sheets, geometry);
 
     // Freeze the merged segment so a subsequent reflow doesn't undo it.
     const frozenSegments = snap.frozenSegments.withStructurallyEdited([leadId]);
 
     this.store.commit('Merge scenes');
-    this.store.patch({ document: withEffects, frozenSegments });
+    this.store.patch({ document: retagged, frozenSegments });
   }
 
   private _mergeSegments(

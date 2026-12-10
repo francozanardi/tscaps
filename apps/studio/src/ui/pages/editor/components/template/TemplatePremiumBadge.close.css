@@ -1,0 +1,82 @@
+/* Flat warm-sand pill for paid-plan templates, matching the borderless
+   pill silhouette of `TemplateNewBadge`. Hovering the gallery card or pill
+   runs a subtle light sweep across the pill; still under reduced motion. */
+
+.tscaps-premium-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 9999px;
+  background: #e6d3a7;
+  color: #19150d;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--motion-quick) var(--ease-standard);
+}
+
+.tscaps-premium-badge:hover,
+.tscaps-premium-badge:focus-visible {
+  background: #efe0bc;
+}
+
+.tscaps-premium-badge:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(var(--color-accent));
+}
+
+.tscaps-premium-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 250 235 / 0.75) 50%,
+    transparent 70%
+  );
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+.group\/card:hover .tscaps-premium-badge::after,
+.tscaps-premium-badge:hover::after,
+.tscaps-premium-badge:focus-visible::after {
+  animation: tscaps-premium-sheen 480ms var(--ease-travel) forwards;
+}
+
+@keyframes tscaps-premium-sheen {
+  0% {
+    transform: translateX(-130%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+/* Slightly taller touch target on coarse pointers while staying compact. */
+@media (pointer: coarse) {
+  .tscaps-premium-badge {
+    height: 20px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tscaps-premium-badge::after {
+    animation: none !important;
+    transform: none !important;
+    opacity: 0;
+  }
+}

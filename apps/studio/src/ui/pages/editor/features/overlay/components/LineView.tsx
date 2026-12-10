@@ -7,6 +7,7 @@ import { useDraggedWordId } from '@ui/pages/editor/features/overlay/hooks/useDra
 import { useMeasuredWidth } from '@ui/pages/editor/features/overlay/hooks/useMeasuredWidth';
 import { useMeasuredInk } from '@ui/pages/editor/features/overlay/hooks/useMeasuredInk';
 import { useMeasuredPreviousLineWidth } from '@ui/pages/editor/features/overlay/hooks/useMeasuredPreviousLineWidth';
+import { useMeasuredWordOffsets } from '@ui/pages/editor/features/overlay/hooks/useMeasuredWordOffsets';
 import { useEngine } from '@ui/_shared/contexts/modules/EngineContext';
 import { CAPTION_ELEMENT_ID_ATTRIBUTE } from '@presentation/editor/services/CaptionElementAttribute';
 import { useIsolationMarks } from '@ui/pages/editor/features/overlay/contexts/IsolationMarksContext';
@@ -77,6 +78,7 @@ export const LineView = memo(function LineView({
   const isolationClasses = marks.containerClasses(holdsKept);
   const ref = useBoundLine(line, segment, visibleWords.length > 0, isolationClasses);
   useMeasuredWidth(ref, constants.LINE_WIDTH_EM_VARIABLE, visibleWords.length > 0);
+  useMeasuredWordOffsets(ref, constants.WORD_OFFSET_EM_VARIABLE, visibleWords.length > 0);
   useMeasuredInk(ref, visibleWords.length > 0);
   const lineIndex = segment.lines.findIndex((candidate) => candidate.id === line.id);
   const previousLineId = lineIndex > 0 ? segment.lines[lineIndex - 1]!.id : null;

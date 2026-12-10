@@ -52,7 +52,11 @@ A family draws only its alphabets. A letter it lacks goes to the next family in 
 - Telugu: Noto Sans Telugu, Noto Serif Telugu.
 - Tamil: Noto Sans Tamil, Noto Serif Tamil.
 - Thai: Noto Sans Thai, Noto Serif Thai.
-- Chinese, Japanese, Korean: none. The device draws them (`sans-serif` or `serif`), so the export can differ.
+- Other scripts (Chinese, Japanese, Korean, Sinhala, etc.): no built-in fonts (the `other` script slot). Without an uploaded font, the device draws them (`sans-serif` or `serif`), so the export can differ.
 - Emoji: the device's colour emoji font.
 
 Arabic, Persian, Urdu and Hebrew read right to left: in a graphic, give their text `dir="rtl"`.
+
+## Uploaded fonts
+
+The person can upload their own `.woff2`, `.woff`, `.ttf` or `.otf` fonts (from the Font picker's **Upload custom font** button). Uploaded fonts are listed by `list_catalog` (`fonts`) and work in caption typography, style controls, element styles and caption CSS for any script, including scripts without built-in fonts (`other`). Graphics only load bundled fonts.

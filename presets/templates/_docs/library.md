@@ -151,8 +151,11 @@ It reads the ink the runtime publishes on every line, `--line-ink-ascent-em` and
 `--line-ink-descent-em` ([css-contract.md](css-contract.md#structural-metadata)), and trims each
 line's box to its cap height and its baseline with `text-box`. The container must be a flex
 column: the gap is built from a margin on each side of it, and block margins would collapse into
-one another. A browser without `text-box` (Firefox) keeps whatever spacing the template set before
-including it. Edie, Cora and Vida stack their posters with it.
+one another. Around an `.isolated-line`, both gaps sit on the supporting lines (the bottom margin
+above it and the top margin below it) so `em`-based spacing such as `--tscaps-line-spacing`
+resolves at the same supporting size on both sides instead of scaling up on the display word. A
+browser without `text-box` (Firefox) keeps whatever spacing the template set before including it.
+Edie, Cora and Vida stack their posters with it.
 
 ### `soft-drop-shadow`
 

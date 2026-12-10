@@ -12,6 +12,7 @@ const KNOWN_TOP_LEVEL_FIELDS: ReadonlySet<string> = new Set([
   'typography',
   'rotation',
   'segmentSplitters',
+  'derivedTaggers',
   'lineSplitter',
   'alignment',
   'rendering',
@@ -22,6 +23,7 @@ const KNOWN_TOP_LEVEL_FIELDS: ReadonlySet<string> = new Set([
   'tile',
   'sounds',
   'modes',
+  'onApply',
 ]);
 
 /**

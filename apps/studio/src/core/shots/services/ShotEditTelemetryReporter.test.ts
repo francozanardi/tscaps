@@ -7,7 +7,7 @@ describe('ShotEditTelemetryReporter', () => {
     const telemetry = new RecordingShotTelemetry();
 
     for (let index = 0; index < 40; index += 1) {
-      telemetry.edits.transitionSet('whip', null, true);
+      telemetry.edits.transitionSet('whip', null, true, 'shot', 1);
       telemetry.edits.partitionEdited('move-boundary', false);
     }
 

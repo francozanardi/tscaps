@@ -36,6 +36,7 @@ const posters = template('posters', {
     legend: null,
     matchers: [{ type: 'tag-condition', condition: 'hook or peak' } as ModeMatcherConfig],
     segmentSplitterConfigs: [],
+    derivedTaggerConfigs: [],
     lineSplitter: NO_LINE_SPLITTER,
   }],
 });

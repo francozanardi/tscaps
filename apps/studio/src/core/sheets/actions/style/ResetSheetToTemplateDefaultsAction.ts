@@ -1,5 +1,5 @@
 import type { EditorStore } from '@core/editor/store/EditorStore';
-import type { RefreshDocumentAction } from '@core/editor/actions/RefreshDocumentAction';
+import type { RunApplyTimeRulesAction } from '@core/apply-time-rules/actions/RunApplyTimeRulesAction';
 import type { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
 import type { SheetElementResolver } from '@core/sheets/domain/SheetElementResolver';
 
@@ -9,7 +9,8 @@ import type { SheetElementResolver } from '@core/sheets/domain/SheetElementResol
  * template (typography, style values, splitters, alignment, rotation,
  * effects, motion, CSS and SVG-filter overrides) and every per-element
  * style + behind-actor override recorded under any of its segments,
- * lines, words or decorations cleared. `variantIndex` is preserved:
+ * lines, words or decorations cleared, and its template's apply-time
+ * rules run afresh. `variantIndex` is preserved:
  * the preset the sheet stands for is not a manual edit and a reset
  * does not swap it.
  *
@@ -19,7 +20,7 @@ import type { SheetElementResolver } from '@core/sheets/domain/SheetElementResol
 export class ResetSheetToTemplateDefaultsAction {
   constructor(
     private readonly store: EditorStore,
-    private readonly refresh: RefreshDocumentAction,
+    private readonly layOut: RunApplyTimeRulesAction,
     private readonly linkedSheetsSync: LinkedSheetsSync,
     private readonly sheetElementResolver: SheetElementResolver,
   ) {}
@@ -33,11 +34,12 @@ export class ResetSheetToTemplateDefaultsAction {
     const elementIds = this.sheetElementResolver.elementsOf(sheet.id);
 
     this.store.commit('Reset sheet to template');
+    const before = this.store.snapshot().sheets;
     this.store.patch({
-      sheets: this.linkedSheetsSync.applyTemplateEdit(reset, this.store.snapshot().sheets),
+      sheets: this.linkedSheetsSync.applyTemplateEdit(reset, before),
       elementStyles: snap.elementStyles.without(elementIds),
       behindActorOverrides: snap.behindActorOverrides.without(elementIds),
     });
-    this.refresh.execute();
+    this.layOut.executeForSheetsChangedSince(this.store, before);
   }
 }

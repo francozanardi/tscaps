@@ -131,6 +131,12 @@ export class LoopbackEditorServer implements EditorServer {
       response.writeHead(204).end();
       return;
     }
+    if (route === 'steps' && request.method === 'POST') {
+      const body = await this.readBody(request);
+      this.relay.noteStep(JSON.parse(body.toString('utf8')));
+      response.writeHead(204).end();
+      return;
+    }
     if (route === 'files' && request.method === 'POST') {
       const body = await this.readBody(request);
       await this.files.write(url.searchParams.get('file') ?? '', Number(url.searchParams.get('position') ?? '0'), body);

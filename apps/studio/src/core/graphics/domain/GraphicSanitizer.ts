@@ -1,4 +1,5 @@
 import type { Graphic } from '@core/graphics/domain/Graphic';
+import type { GraphicAssetKind, GraphicAssetReference } from '@core/graphics/domain/GraphicAssetReference';
 import type { GraphicField, GraphicFieldKind } from '@core/graphics/domain/GraphicField';
 import type { GraphicMoment } from '@core/graphics/domain/GraphicMoment';
 import type { GraphicParamValue } from '@core/graphics/domain/GraphicStage';
@@ -17,6 +18,14 @@ const SQUARE = 1;
 const MOMENT_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const MAX_MOMENT_LABEL_CHARS = 60;
 const MAX_MOMENTS = 20;
+// A file's name is what the code reads it by, `tscaps.assets.name`: a name JavaScript takes after a dot.
+const ASSET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+const ASSET_KINDS: ReadonlySet<string> = new Set<GraphicAssetKind>(['picture', 'json', 'text', 'bytes', 'script', 'clip']);
+// A scene drawn as a collage is handed every picture it shows, often 14 to 20, beside its fonts and a script.
+// Thirty-two 1024 px pictures decoded hold about 260 MB of the browser's memory (2048 px ones about 1 GB, of the
+// render container's 8 GB). A frame's cost follows the pictures drawn in it, about 2.5 ms each on a canvas in the
+// container's software renderer, not the files handed (tools/graphic-asset-bench).
+const MAX_ASSETS = 32;
 
 /**
  * The one place a graphic is checked, for what is read back from storage
@@ -33,7 +42,9 @@ export class GraphicSanitizer {
    * whose id is not a short name (letters, digits, `-`, `_`), or already
    * named, or whose time is not a number of seconds from zero, is dropped;
    * a moment without a label is called by its id. At most 20 are kept, in
-   * the order they happen.
+   * the order they happen. A file whose name is not one JavaScript takes
+   * after a dot, or that names no media or no kind it can be handed as, is
+   * dropped; at most 32 are kept, in the order given.
    */
   sanitize(value: unknown): Graphic | null {
     const raw = this.recordOf(value);
@@ -48,7 +59,25 @@ export class GraphicSanitizer {
       moments: this.momentsOf(raw['moments']),
       presetId: typeof raw['presetId'] === 'string' && raw['presetId'] !== '' ? raw['presetId'] : null,
       hidesCaptions: raw['hidesCaptions'] === true,
+      assets: this.assetsOf(raw['assets']),
     };
+  }
+
+  /** `value` as the files a graphic is handed, by the same rules as {@link sanitize}. */
+  assetsOf(value: unknown): Record<string, GraphicAssetReference> {
+    const assets: Record<string, GraphicAssetReference> = {};
+    let count = 0;
+    for (const [name, entry] of Object.entries(this.recordOf(value) ?? {})) {
+      if (count === MAX_ASSETS) break;
+      const raw = this.recordOf(entry);
+      const mediaId = raw?.['mediaId'];
+      const kind = raw?.['kind'];
+      if (!ASSET_NAME.test(name) || typeof mediaId !== 'string' || mediaId === '') continue;
+      if (typeof kind !== 'string' || !ASSET_KINDS.has(kind)) continue;
+      assets[name] = { mediaId, kind: kind as GraphicAssetKind };
+      count += 1;
+    }
+    return assets;
   }
 
   /** `value` as the moments a graphic keeps, by the same rules as {@link sanitize}. */

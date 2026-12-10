@@ -1,6 +1,6 @@
 import type { AlignmentConfig } from '@tscaps/engine';
 import { SvgFilterDefinitions, SvgFilterDefinitionsParser, TagConditionParser } from '@tscaps/engine';
-import type { JsonTemplateSchema, JsonRenderingConfig, JsonFeaturesConfig, JsonBehindActorTemplateConfig, JsonTypographyConfig, JsonTemplateTile, JsonTemplateTileWord, JsonTemplateMode, JsonTemplateModeIdentity, JsonTemplateModes, EffectConfigOverride, SegmentSplitterEntry } from '@core/templates/domain/definition/JsonTemplateSchema';
+import type { JsonTemplateSchema, JsonRenderingConfig, JsonFeaturesConfig, JsonBehindActorTemplateConfig, JsonTypographyConfig, JsonTemplateTile, JsonTemplateTileWord, JsonTemplateMode, JsonTemplateModeIdentity, JsonTemplateModes, EffectConfigOverride, SegmentSplitterEntry, DerivedTaggerEntry } from '@core/templates/domain/definition/JsonTemplateSchema';
 import type { TemplateTile, TemplateTileWord } from '@core/templates/domain/definition/TemplateTile';
 import type { ControlField } from '@core/templates/domain/definition/ControlField';
 import type { DeclaredAnimation } from '@core/templates/domain/definition/DeclaredAnimation';
@@ -22,9 +22,13 @@ import type { TemplateSound } from '@core/templates/domain/definition/TemplateSo
 import { TAG_METADATA, TEMPLATE_TAG_NAMES, type TemplateTagName } from '@core/tagging/domain/TagName';
 import { BODY_ONLY_MODES, type TemplateMode, type TemplateModeIdentity, type TemplateModes } from '@core/templates/domain/definition/TemplateMode';
 import type { ModeMatcherRegistry } from '@core/caption-modes/services/ModeMatcherRegistry';
+import type { ApplyTimeRuleRegistry } from '@core/apply-time-rules/services/ApplyTimeRuleRegistry';
+import type { ApplyTimeRuleConfig } from '@core/apply-time-rules/domain/ApplyTimeRuleConfig';
 import type { TemplateSoundReader } from '@core/templates/services/TemplateSoundReader';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
+import type { DerivedTaggerConfig } from '@core/derived-tagger/domain/DerivedTaggerConfig';
 import type { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import type { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import type { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { EffectRegistry } from '@core/effect/services/EffectRegistry';
 import type { EffectConfig } from '@core/effect/domain/EffectConfig';
@@ -112,6 +116,7 @@ export class LocalFileTemplateLoader implements TemplateLoader {
     private readonly assets: TemplateAssets,
     private readonly cssAssetReferenceResolver: CssAssetReferenceResolver,
     private readonly segmentSplitters: SegmentSplitterRegistry,
+    private readonly derivedTaggers: DerivedTaggerRegistry,
     private readonly lineSplitters: LineSplitterRegistry,
     private readonly effects: EffectRegistry,
     private readonly svgFilterDefinitionsParser: SvgFilterDefinitionsParser,
@@ -122,6 +127,7 @@ export class LocalFileTemplateLoader implements TemplateLoader {
     private readonly calendarDateParser: CalendarDateParser,
     private readonly templateSoundReader: TemplateSoundReader,
     private readonly modeMatchers: ModeMatcherRegistry,
+    private readonly applyTimeRules: ApplyTimeRuleRegistry,
   ) {}
 
   async load(name: string): Promise<Template> {
@@ -158,7 +164,20 @@ export class LocalFileTemplateLoader implements TemplateLoader {
       this.loadTile(config.tile),
       this.loadSounds(config.sounds),
       this.loadModes(config.modes),
+      this.loadDerivedTaggers(config.derivedTaggers),
+      this.loadApplyTimeRules(config.onApply),
     );
+  }
+
+  /**
+   * The rules the template runs when it is applied. A rule that cannot be
+   * built throws, so a malformed one fails when the template loads; the
+   * loud path is `OnApplyTemplateJsonContractRule`.
+   */
+  private loadApplyTimeRules(declared: ReadonlyArray<ApplyTimeRuleConfig> | undefined): readonly ApplyTimeRuleConfig[] {
+    const rules = declared ?? [];
+    for (const rule of rules) this.applyTimeRules.build(rule);
+    return rules;
   }
 
   /**
@@ -186,6 +205,7 @@ export class LocalFileTemplateLoader implements TemplateLoader {
       tag,
       matchers,
       segmentSplitterConfigs: this.loadSegmentSplitters(declared.segmentSplitters),
+      derivedTaggerConfigs: this.loadDerivedTaggers(declared.derivedTaggers),
       lineSplitter: this.loadLineSplitter(declared.lineSplitter),
     };
   }
@@ -400,20 +420,27 @@ export class LocalFileTemplateLoader implements TemplateLoader {
     });
   }
 
+  private loadDerivedTaggers(entries?: DerivedTaggerEntry[]): DerivedTaggerConfig[] {
+    return (entries ?? []).map((entry) => {
+      const descriptor = this.derivedTaggers.get(entry.type);
+      const resolved = { ...descriptor.defaultConfig, ...entry, type: entry.type } as DerivedTaggerConfig;
+      this.assertDerivedTaggerTagConditionsParse(resolved);
+      return resolved;
+    });
+  }
+
   private loadLineSplitter(config?: JsonTemplateSchema['lineSplitter']): LineSplitterConfig {
     const type: LineSplitterConfig['type'] = config?.type ?? 'balanced';
     const descriptor = this.lineSplitters.get(type);
-    const resolved = { ...descriptor.defaultConfig, ...config, type } as LineSplitterConfig;
-    this.assertLineSplitterTagConditionsParse(resolved);
-    return resolved;
+    return { ...descriptor.defaultConfig, ...config, type } as LineSplitterConfig;
   }
 
   /**
-   * Parses the splitter's tag conditions only to throw, so a malformed
+   * Parses the tagger's tag conditions only to throw, so a malformed
    * expression fails when the template loads rather than the first time
    * a document is laid out with it.
    */
-  private assertLineSplitterTagConditionsParse(config: LineSplitterConfig): void {
+  private assertDerivedTaggerTagConditionsParse(config: DerivedTaggerConfig): void {
     if (config.type !== 'isolated-word') return;
     for (const expression of config.tagPriority ?? []) this.tagConditionParser.parse(expression);
   }

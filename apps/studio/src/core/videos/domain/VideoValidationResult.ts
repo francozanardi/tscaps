@@ -13,9 +13,10 @@ export type VideoRejectionDetails =
 
 /**
  * Why a video could not be measured, which decides what the visitor
- * is asked to do about it: `source-unreadable` means the runtime
- * refused the bytes, so only picking the file again helps;
- * `container-unreadable` means the bytes arrived and nothing in them
- * parsed as a video.
+ * is asked to do about it: `source-empty` means the file has no bytes
+ * at all, so only another copy of the video helps; `source-unreadable`
+ * means the runtime refused the bytes, so only picking the file again
+ * helps; `container-unreadable` means the bytes arrived and nothing in
+ * them parsed as a video.
  */
-export type UnreadableReason = 'source-unreadable' | 'container-unreadable';
+export type UnreadableReason = 'source-empty' | 'source-unreadable' | 'container-unreadable';

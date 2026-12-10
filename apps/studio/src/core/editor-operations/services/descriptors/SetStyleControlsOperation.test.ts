@@ -3,15 +3,21 @@ import type { EditorStore } from '@core/editor/store/EditorStore';
 import { ActiveSheetEditRunner } from '@core/editor-operations/services/ActiveSheetEditRunner';
 import { CaptionReflowDetector } from '@core/editor-operations/services/CaptionReflowDetector';
 import { EditorRefParser } from '@core/editor-operations/services/EditorRefParser';
+import { OperationFontResolver } from '@core/editor-operations/services/OperationFontResolver';
 import { SheetRefResolver } from '@core/editor-operations/services/SheetRefResolver';
 import { SetStyleControlsOperation } from '@core/editor-operations/services/descriptors/SetStyleControlsOperation';
 import { CaptionOperationsTestProject } from '@core/editor-operations/testing/CaptionOperationsTestProject';
+import { CaptionScripts } from '@core/fonts/domain/CaptionScripts';
 import { FontStackLibrary } from '@core/fonts/domain/FontStackLibrary';
+import { FontScriptClassifier } from '@core/fonts/services/FontScriptClassifier';
+import { ScriptRowResolver } from '@core/fonts/services/ScriptRowResolver';
 import { SetActiveSheetAction } from '@core/sheets/actions/SetActiveSheetAction';
 import { UpdateStyleControlAction } from '@core/sheets/actions/style/UpdateStyleControlAction';
 import { LinkedSheetsPropagationNotifier } from '@core/sheets/services/LinkedSheetsPropagationNotifier';
 import { LinkedSheetsSync } from '@core/sheets/services/LinkedSheetsSync';
 import type { ControlField } from '@core/templates/domain/definition/ControlField';
+import type { FontUserBlob } from '@core/user-blobs/domain/UserBlob';
+import { UserBlobsStore } from '@core/user-blobs/store/UserBlobsStore';
 
 const CONTROLS: ReadonlyArray<ControlField> = [
   { id: 'primary-color', label: 'Text', type: 'color', default: '#ffffff' },
@@ -28,7 +34,7 @@ function twoSheetProject(): EditorStore {
   return project.store([project.sheet('main', dialled), project.sheet('hook', dialled)]);
 }
 
-function operationOn(store: EditorStore): SetStyleControlsOperation {
+function operationOn(store: EditorStore, uploaded: ReadonlyArray<FontUserBlob> = []): SetStyleControlsOperation {
   const parser = new EditorRefParser();
   const updateControl = new UpdateStyleControlAction(store, project.inertRefresh(), new LinkedSheetsSync(new LinkedSheetsPropagationNotifier()));
   return new SetStyleControlsOperation(
@@ -38,6 +44,7 @@ function operationOn(store: EditorStore): SetStyleControlsOperation {
     new ActiveSheetEditRunner(store, new SetActiveSheetAction(store)),
     updateControl,
     new FontStackLibrary(),
+    new OperationFontResolver(new UserBlobsStore(uploaded), new ScriptRowResolver(new FontScriptClassifier())),
     project.inertRefresh(),
     new CaptionReflowDetector(),
   );
@@ -96,7 +103,7 @@ describe('set_style_controls', () => {
     expect(store.snapshot()).toBe(before);
   });
 
-  it('sets a font control to a catalog font for every alphabet, and refuses one the catalog lacks', async () => {
+  it('sets a font control for active scripts (bundled or uploaded), and refuses an unknown font', async () => {
     const store = twoSheetProject();
     const operation = operationOn(store);
 
@@ -104,6 +111,16 @@ describe('set_style_controls', () => {
     const refused = await operation.run({ values: { 'accent-font': 'Comic Sans' } });
 
     expect([set.ok, refused.ok]).toEqual([true, false]);
-    expect(store.sheet('main')?.styleValues.values['accent-font']).toEqual(new FontStackLibrary().stackLedBy('Bebas Neue').toSnapshot());
+    expect(store.sheet('main')?.styleValues.values['accent-font']).toEqual(
+      new FontStackLibrary().stackFor('inter').with('latin', 'Bebas Neue').toSnapshot(),
+    );
+
+    const sinhala = store.sheet('main')!.with({ scripts: new CaptionScripts(null, new Set(), false, new Set([0x0d85])) });
+    store.patch({ sheets: store.snapshot().sheets.map((sheet) => (sheet.id === 'main' ? sinhala : sheet)) });
+    const uploaded: FontUserBlob = { id: 'f1', kind: 'font', mimeType: 'font/ttf', blob: new Blob([]), family: 'Gemunu Libre', format: 'truetype' };
+    const custom = await operationOn(store, [uploaded]).run({ values: { 'accent-font': 'Gemunu Libre' } });
+
+    expect(custom.ok).toBe(true);
+    expect(store.sheet('main')?.styleValues.values['accent-font']).toMatchObject({ other: 'Gemunu Libre' });
   });
 });

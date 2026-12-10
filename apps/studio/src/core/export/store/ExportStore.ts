@@ -1,4 +1,5 @@
 import type { ExportNotice } from '@core/export/domain/ExportNotice';
+import type { ExportDownload } from '@core/export/domain/ExportDownload';
 import type {
   ExportCancelReason,
   ExportPauseReason,
@@ -10,8 +11,8 @@ import type {
  * Observable container for an export's lifecycle state: whether one
  * is in flight (`run`), which phase it currently sits in, any pause
  * it is waiting on, the post-completion notice the user has yet
- * to dismiss (`notice`), and why the last run was abandoned
- * (`cancellation`).
+ * to dismiss (`notice`), the file the last run handed to a download
+ * (`download`), and why the last run was abandoned (`cancellation`).
  *
  * Kept independent of the editor store so writes during an export do
  * not invalidate the editor snapshot. Per-frame progress lives on
@@ -22,6 +23,7 @@ export class ExportStore extends EventTarget {
   private _run: ExportRun | null = null;
   private _notice: ExportNotice | null = null;
   private _cancellation: ExportCancelReason | null = null;
+  private _download: ExportDownload | null = null;
 
   get run(): ExportRun | null {
     return this._run;
@@ -29,6 +31,15 @@ export class ExportStore extends EventTarget {
 
   get notice(): ExportNotice | null {
     return this._notice;
+  }
+
+  /**
+   * The file the last finished run handed to a download, kept until the
+   * next run starts or another video or project is loaded; `null` when
+   * there is none to download again.
+   */
+  get download(): ExportDownload | null {
+    return this._download;
   }
 
   /**
@@ -41,11 +52,12 @@ export class ExportStore extends EventTarget {
     return this._cancellation;
   }
 
-  /** Marks an export as starting in the given phase. Clears any pending notice. */
+  /** Marks an export as starting in the given phase. Clears any pending notice and the last run's download. */
   start(initialPhase: ExportRunPhase): void {
     this._run = { phase: initialPhase, pause: null };
     this._notice = null;
     this._cancellation = null;
+    this._download = null;
     this.dispatchEvent(new Event('change'));
   }
 
@@ -72,11 +84,22 @@ export class ExportStore extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  /** Clears the active run and optionally surfaces a post-export notice. */
-  finish(notice: ExportNotice | null): void {
-    if (this._run === null && this._notice === notice) return;
+  /**
+   * Clears the active run, optionally surfacing a post-export notice,
+   * and keeps the file the run handed to a download, if it did.
+   */
+  finish(notice: ExportNotice | null, download: ExportDownload | null = null): void {
+    if (this._run === null && this._notice === notice && this._download === download) return;
     this._run = null;
     this._notice = notice;
+    this._download = download;
+    this.dispatchEvent(new Event('change'));
+  }
+
+  /** Lets go of the last run's download, once its file can no longer be read. */
+  forgetDownload(): void {
+    if (this._download === null) return;
+    this._download = null;
     this.dispatchEvent(new Event('change'));
   }
 
@@ -95,12 +118,13 @@ export class ExportStore extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  /** Clears the run, the notice and the cancellation. Used by full-state resets (project load). */
+  /** Clears the run, the notice, the download and the cancellation. Used by full-state resets (project load). */
   reset(): void {
-    if (this._run === null && this._notice === null && this._cancellation === null) return;
+    if (this._run === null && this._notice === null && this._cancellation === null && this._download === null) return;
     this._run = null;
     this._notice = null;
     this._cancellation = null;
+    this._download = null;
     this.dispatchEvent(new Event('change'));
   }
 

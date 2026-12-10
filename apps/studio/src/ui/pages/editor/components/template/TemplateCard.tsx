@@ -1,7 +1,9 @@
-import { memo, useCallback, useRef, useState } from 'react';
-import { Check, Star, Trash2, Pencil } from 'lucide-react';
+import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
 import type { Template } from '@core/templates/domain/Template';
 import { TemplatePreviewFrame } from '@ui/_shared/components/TemplatePreview/TemplatePreviewFrame';
+import { TemplateActionsMenu } from '@ui/pages/editor/components/template/TemplateActionsMenu';
+import { TemplateFavoriteButton } from '@ui/pages/editor/components/template/TemplateFavoriteButton';
 import { TemplateNewBadge } from '@ui/pages/editor/components/template/TemplateNewBadge';
 
 interface TemplateCardProps {
@@ -10,8 +12,20 @@ interface TemplateCardProps {
   isFavorite: boolean;
   /** Recently added to the gallery; the card carries a "New" mark. */
   isNew: boolean;
+  /** Optional corner mark overlaid on the card. */
+  badge?: ReactNode;
   onSelect: (template: Template) => void;
   onToggleFavorite: (templateId: string) => void;
+  /**
+   * Copies or opens a public share link for this user-saved template.
+   * Provided only on surfaces that support shared links.
+   */
+  onShare?: (() => void) | undefined;
+  /**
+   * Downloads this template as a portable `.tscaps-template` file.
+   * Provided only for user-saved entries.
+   */
+  onExport?: (() => void) | undefined;
   /**
    * Removes this template from the user library. Provide only for
    * user-saved templates surfaced in a management view; built-ins
@@ -52,8 +66,11 @@ export const TemplateCard = memo(function TemplateCard({
   isSelected,
   isFavorite,
   isNew,
+  badge,
   onSelect,
   onToggleFavorite,
+  onShare,
+  onExport,
   onDelete,
   onRename,
 }: TemplateCardProps) {
@@ -95,44 +112,21 @@ export const TemplateCard = memo(function TemplateCard({
         </span>
       )}
 
-      <button
-        type="button"
-        onClick={() => onToggleFavorite(template.metadata.id)}
-        aria-pressed={isFavorite}
-        aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-        className={
-          isFavorite
-            ? 'absolute top-1 right-1 p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-accent cursor-pointer transition-colors duration-quick ease-standard hover:bg-surface-1 focus-visible:outline-none focus-visible:bg-surface-1'
-            : 'absolute top-1 right-1 p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-fg-faint cursor-pointer [@media(hover:hover)]:opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-[opacity,color,background-color] duration-quick ease-standard hover:text-fg-secondary hover:bg-surface-1 focus-visible:outline-none focus-visible:text-fg-secondary focus-visible:bg-surface-1'
-        }
-      >
-        <Star size={14} strokeWidth={2.25} fill={isFavorite ? 'currentColor' : 'none'} />
-      </button>
+      {badge}
 
-      {(onRename || onDelete) && (
-        <div className="absolute top-1 left-1 flex gap-1">
-          {onRename && (
-            <button
-              type="button"
-              onClick={onRename}
-              aria-label="Rename this saved template"
-              title="Rename this saved template"
-              className="p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-fg-faint cursor-pointer [@media(hover:hover)]:opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-[opacity,color,background-color] duration-quick ease-standard hover:text-fg-primary hover:bg-surface-1 focus-visible:outline-none focus-visible:text-fg-primary focus-visible:bg-surface-1"
-            >
-              <Pencil size={14} strokeWidth={2.25} />
-            </button>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              onClick={onDelete}
-              aria-label="Delete this saved template"
-              title="Delete this saved template"
-              className="p-1 rounded-xs bg-surface-1/70 backdrop-blur-sm border border-edge-medium text-fg-faint cursor-pointer [@media(hover:hover)]:opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-[opacity,color,background-color] duration-quick ease-standard hover:text-danger hover:bg-surface-1 focus-visible:outline-none focus-visible:text-danger focus-visible:bg-surface-1"
-            >
-              <Trash2 size={14} strokeWidth={2.25} />
-            </button>
-          )}
+      <TemplateFavoriteButton
+        isFavorite={isFavorite}
+        onToggle={() => onToggleFavorite(template.metadata.id)}
+      />
+
+      {(onShare || onExport || onRename || onDelete) && (
+        <div className="absolute top-1 left-1 flex">
+          <TemplateActionsMenu
+            onShare={onShare}
+            onExport={onExport}
+            onRename={onRename}
+            onDelete={onDelete}
+          />
         </div>
       )}
     </div>

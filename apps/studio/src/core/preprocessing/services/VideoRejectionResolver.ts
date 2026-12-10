@@ -32,6 +32,7 @@ export class VideoRejectionResolver {
       const result = await this.validator.validate({
         durationSeconds,
         isSourceReadable: video.isSourceReadable,
+        sizeBytes: video.size,
       });
       if (result.state === 'accepted') return null;
       return new VideoDurationUnreadableError({

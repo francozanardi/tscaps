@@ -8,6 +8,7 @@ import type { ShotPartition } from '@core/shots/domain/ShotPartition';
 import type {
   CaptionSelection,
   OverlaySelectionController,
+  ShotGroupSelection,
   ShotLayerGroupSelection,
   ShotLayerSelection,
 } from '@presentation/editor/controllers/OverlaySelectionController';
@@ -19,7 +20,7 @@ import { ShotLayerLabels } from '@presentation/shots/services/ShotLayerLabels';
 import type { ShotLayerAssetReader } from '@core/shots/services/ShotLayerAssetReader';
 
 /** The element the inspector is editing: a caption element, a shot layer, several shot layers at once, or a shot. */
-export type InspectedElement = InspectedCaptionElement | InspectedShotLayer | InspectedShotLayerGroup | InspectedShot;
+export type InspectedElement = InspectedCaptionElement | InspectedShotLayer | InspectedShotLayerGroup | InspectedShot | InspectedShotGroup;
 
 /** A caption element the inspector is editing, named the way the user sees it. */
 export interface InspectedCaptionElement {
@@ -124,6 +125,21 @@ export interface InspectedShot {
   readonly videoEndSec: number | null;
 }
 
+/**
+ * Several shots the inspector is editing together, in the order the
+ * shots panel shows them: the first is the one whose camera the fields
+ * show.
+ */
+export interface InspectedShotGroup {
+  readonly kind: 'shots';
+  readonly kindLabel: string;
+  /** "3 shots". */
+  readonly name: string;
+  /** Which: "Shots 1, 3, 4". */
+  readonly context: string;
+  readonly shots: ReadonlyArray<InspectedShot>;
+}
+
 const SHOT_LAYER_LABELS = new ShotLayerLabels();
 
 /**
@@ -160,6 +176,7 @@ export function useInspectedElement(
       case 'caption': return resolveCaptionElement(selection, document);
       // A shot still only proposed is inspected as the shots panel lists it.
       case 'shot': return resolveShot(selection.shotId, services.materializer.materializeFrom(state));
+      case 'shots': return resolveShotGroup(selection, services.materializer.materializeFrom(state));
     }
   }, [selection, document, shots, media, services, state]);
 }
@@ -211,6 +228,24 @@ function resolveShotLayerGroup(
     name: SHOT_LAYER_LABELS.countOf(held.flatMap(({ kind }) => (kind === null ? [] : [kind]))),
     context: SHOT_LAYER_LABELS.shotsOf(held.map(({ shotNumber }) => shotNumber)),
     layers: held.map(({ layer, media, kind }) => ({ layer, media, kind })),
+  };
+}
+
+/** The shots of the group the partition still holds, in its order; null where none is. */
+function resolveShotGroup(selection: ShotGroupSelection, shots: ShotPartition): InspectedShotGroup | null {
+  const wanted = new Set(selection.shotIds);
+  const list = shots.list();
+  const held = list.flatMap((shot) => {
+    const resolved = wanted.has(shot.id) ? resolveShot(shot.id, shots) : null;
+    return resolved === null ? [] : [resolved];
+  });
+  if (held.length === 0) return null;
+  return {
+    kind: 'shots',
+    kindLabel: 'Selected',
+    name: `${held.length} ${held.length === 1 ? 'shot' : 'shots'}`,
+    context: SHOT_LAYER_LABELS.shotsOf(held.map(({ shotId }) => list.findIndex((shot) => shot.id === shotId) + 1)),
+    shots: held,
   };
 }
 

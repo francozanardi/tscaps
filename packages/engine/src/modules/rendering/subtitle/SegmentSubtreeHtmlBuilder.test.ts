@@ -200,3 +200,27 @@ describe('the width of the line above', () => {
     expect(renderLines()[0]).not.toContain(PREVIOUS);
   });
 });
+
+describe('how far a word starts from the start of its line', () => {
+  const OFFSET = '--word-offset-em';
+
+  function renderWords(): string[] {
+    const seg = new Segment({
+      id: 'seg-1',
+      lines: [new Line({ id: 'line-1', words: [word('your', 'w-1', 0, 1), word('captions', 'w-2', 1, 2)] })],
+    });
+    const input = {
+      ...styleInput(new Set()),
+      inlineStyleEmitter: new InlineStyleEmitter(new Set([OFFSET])),
+      elementMeasures: new ElementMeasures(new Map(), new Map(), new Map([['w-1', 0], ['w-2', 2.25]])),
+    };
+    return builder.buildSegmentSubtree(input, seg, 0.5, new Set(), 0).split('class="word ').slice(1);
+  }
+
+  it('is carried by each word, as measured', () => {
+    const [first, second] = renderWords();
+
+    expect(first).toContain(`${OFFSET}: 0`);
+    expect(second).toContain(`${OFFSET}: 2.25`);
+  });
+});

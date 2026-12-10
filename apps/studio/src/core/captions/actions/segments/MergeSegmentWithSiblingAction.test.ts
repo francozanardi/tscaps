@@ -4,6 +4,9 @@ import {
   Line,
   Section,
   Segment,
+  StructureTag,
+  StructureTagger,
+  Tag,
   TimeFragment,
   Word,
   type AlignmentConfig,
@@ -18,6 +21,7 @@ import { InlineEmojiPunctuationAbsorber } from '@core/effect/services/InlineEmoj
 import { SegmentVisibilityResolver } from '@core/editor/services/SegmentVisibilityResolver';
 import { EditorStoreSegmentVisibilitySettings } from '@core/editor/services/EditorStoreSegmentVisibilitySettings';
 import { SegmentSplitterRegistry } from '@core/segment-splitter/services/SegmentSplitterRegistry';
+import { DerivedTaggerRegistry } from '@core/derived-tagger/services/DerivedTaggerRegistry';
 import { LineSplitterRegistry } from '@core/line-splitter/services/LineSplitterRegistry';
 import type { SheetCssVarsBuilder } from '@core/sheets/services/SheetCssVarsBuilder';
 import type { LineSplitterConfig } from '@core/line-splitter/domain/LineSplitterConfig';
@@ -32,6 +36,7 @@ import { MAIN_SHEET_ID, Sheet } from '@core/sheets/domain/Sheet';
 import { CutRegistry } from '@core/cuts/domain/CutRegistry';
 import { CharOwnership } from '@core/captions/domain/CharOwnership';
 import { MergeSegmentWithSiblingAction } from '@core/captions/actions/segments/MergeSegmentWithSiblingAction';
+import { ApplyTimeTagWriter } from '@core/apply-time-rules/services/ApplyTimeTagWriter';
 
 const ALIGNMENT: AlignmentConfig = {
   verticalAlign: 'bottom',
@@ -65,6 +70,7 @@ function deriver(): DocumentDeriver {
   return new DocumentDeriver(
     [],
     new SegmentSplitterRegistry(new TagConditionParser()),
+    new DerivedTaggerRegistry(new TagConditionParser()),
     new LineSplitterRegistry(new TagConditionParser()),
     new EffectRegistry(),
     {} as SheetCssVarsBuilder,
@@ -79,6 +85,7 @@ function createAction(store: EditorStore): MergeSegmentWithSiblingAction {
     store,
     deriver(),
     () => VIDEO_DURATION_SEC,
+    new ApplyTimeTagWriter(),
   );
 }
 
@@ -213,5 +220,79 @@ describe('MergeSegmentWithSiblingAction', () => {
     expect(segments).toHaveLength(2);
     expect(segments[0]!.id).toBe(seg1.id);
     expect(segments[1]!.id).toBe(segCut.id);
+  });
+
+  it('preserves an isolated line when merging a lockup scene with the following scene', () => {
+    const isolatedTemplate = new Template(
+      { id: 'isolating', category: 'modern' } as unknown as TemplateMetadata,
+      TYPOGRAPHY_DEFAULTS,
+      ROTATION_DEFAULTS,
+      ALIGNMENT,
+      {} as RenderingConfig,
+      {} as FeaturesConfig,
+      {} as BehindActorTemplateConfig,
+      [],
+      [],
+      { type: 'isolated-word' },
+      [],
+      [],
+      {} as SvgFilterDefinitions,
+      '',
+      '',
+      [],
+      [],
+      null,
+      [],
+      undefined,
+      [{ type: 'isolated-word', minLetters: 4, minSecondsOnScreen: 1, allowFirstWord: true, pickBy: 'spoken-duration' }],
+    );
+    const lockup = new Segment({
+      lines: [
+        new Line({ words: [new Word({ text: 'Your', time: new TimeFragment(0, 0.2) })] }),
+        new Line({
+          words: [new Word({ text: 'captions', time: new TimeFragment(0.2, 0.6) })],
+          structureTags: new Set([Tag.of(StructureTag.ISOLATED_LINE)]),
+        }),
+        new Line({
+          words: [
+            new Word({ text: 'are', time: new TimeFragment(0.6, 0.8) }),
+            new Word({ text: 'the', time: new TimeFragment(0.8, 1.0) }),
+            new Word({ text: 'whole', time: new TimeFragment(1.0, 1.3) }),
+          ],
+        }),
+      ],
+    });
+    const trailing = makeSegment('video', 1.3, 1.8);
+
+    const store = new EditorStore();
+    const main = Sheet.createMain(isolatedTemplate);
+    store.patch({
+      document: new Document({ sections: [new Section({ segments: [lockup, trailing], kind: MAIN_SHEET_ID })] }),
+      sheets: [main],
+      activeSheetId: MAIN_SHEET_ID,
+      video: { duration: VIDEO_DURATION_SEC, isReady: true },
+      cuts: CutRegistry.empty(),
+    });
+    const isolatedDeriver = new DocumentDeriver(
+      [new StructureTagger()],
+      new SegmentSplitterRegistry(new TagConditionParser()),
+      new DerivedTaggerRegistry(new TagConditionParser()),
+      new LineSplitterRegistry(new TagConditionParser()),
+      new EffectRegistry(),
+      {} as SheetCssVarsBuilder,
+      new DecorationTimeResolver(),
+      new InlineEmojiPunctuationAbsorber(),
+      new SegmentVisibilityResolver(new EditorStoreSegmentVisibilitySettings(store)),
+    );
+    const action = new MergeSegmentWithSiblingAction(store, isolatedDeriver, () => VIDEO_DURATION_SEC, new ApplyTimeTagWriter());
+
+    const { text, ownership } = CharOwnership.fromSegment(lockup);
+    action.execute({ segmentId: lockup.id, text, ownership, direction: 'next' });
+
+    const merged = store.snapshot().document!.getSegments()[0]!;
+    const isolatedTexts = merged.lines
+      .filter((line) => [...line.structureTags].some((tag) => tag.name === StructureTag.ISOLATED_LINE))
+      .map((line) => line.getText());
+    expect(isolatedTexts).toEqual(['captions']);
   });
 });

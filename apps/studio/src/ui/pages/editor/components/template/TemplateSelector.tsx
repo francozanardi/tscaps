@@ -20,6 +20,8 @@ interface TemplateSelectorProps {
   userTemplates: readonly Template[];
   selectedTemplate: Template | null;
   onSelect: (template: Template) => void;
+  onShareUserTemplate?: ((id: string) => void) | undefined;
+  onExportUserTemplate: (id: string) => void;
   onDeleteUserTemplate: (id: string) => void;
   onRenameUserTemplate: (id: string) => void;
   library: TemplateLibraryView;
@@ -77,6 +79,8 @@ export const TemplateSelector = memo(function TemplateSelector({
   userTemplates,
   selectedTemplate,
   onSelect,
+  onShareUserTemplate,
+  onExportUserTemplate,
   onDeleteUserTemplate,
   onRenameUserTemplate,
   library,
@@ -128,6 +132,7 @@ export const TemplateSelector = memo(function TemplateSelector({
       const isFavorite = library.favorites.has(template.metadata.id);
       const isUserTemplate = userTemplateIds.has(template.metadata.id);
       const isNew = newTemplateIds.has(template.metadata.id);
+      const badge = undefined;
       // A saved template is the user's own edit of its parent, so the
       // parent's clip would show them something they did not save.
       const showsClip = !isUserTemplate
@@ -144,6 +149,7 @@ export const TemplateSelector = memo(function TemplateSelector({
             isSelected={isSelected}
             isFavorite={isFavorite}
             isNew={isNew}
+            badge={badge}
             onSelect={onSelect}
             onToggleFavorite={library.toggleFavorite}
           />
@@ -156,14 +162,28 @@ export const TemplateSelector = memo(function TemplateSelector({
           isSelected={isSelected}
           isFavorite={isFavorite}
           isNew={isNew}
+          badge={badge}
           onSelect={onSelect}
           onToggleFavorite={library.toggleFavorite}
+          onShare={isUserTemplate && onShareUserTemplate ? () => onShareUserTemplate(template.metadata.id) : undefined}
+          onExport={isUserTemplate ? () => onExportUserTemplate(template.metadata.id) : undefined}
           onDelete={isUserTemplate ? () => onDeleteUserTemplate(template.metadata.id) : undefined}
           onRename={isUserTemplate ? () => onRenameUserTemplate(template.metadata.id) : undefined}
         />
       );
     },
-    [selectedTemplate, library, userTemplateIds, newTemplateIds, clips, onSelect, onDeleteUserTemplate, onRenameUserTemplate],
+    [
+      selectedTemplate,
+      library,
+      userTemplateIds,
+      newTemplateIds,
+      clips,
+      onSelect,
+      onShareUserTemplate,
+      onExportUserTemplate,
+      onDeleteUserTemplate,
+      onRenameUserTemplate,
+    ],
   );
 
   return (

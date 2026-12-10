@@ -20,6 +20,8 @@ interface ToastProps {
   readonly tone?: ToastTone;
   readonly title: string;
   readonly description?: string;
+  /** A line under the description, such as a link to act on what happened. */
+  readonly footer?: ReactNode;
   readonly position?: ToastPosition;
   /** Auto-dismiss delay in milliseconds. Omit for a persistent toast. */
   readonly duration?: number;
@@ -66,7 +68,7 @@ const CHROME =
  * Toasts sharing a position stack rather than overlap, so a
  * `ToastStackProvider` must sit above this component.
  */
-export function Toast({ open, icon, tone = 'info', title, description, position = 'bottom-right', duration, onDismiss }: ToastProps) {
+export function Toast({ open, icon, tone = 'info', title, description, footer, position = 'bottom-right', duration, onDismiss }: ToastProps) {
   const stacks = useToastStacks();
   const [exiting, setExiting] = useState(false);
   const [pointerHeld, setPointerHeld] = useState(false);
@@ -115,6 +117,7 @@ export function Toast({ open, icon, tone = 'info', title, description, position 
         {description && (
           <span className="text-xs text-fg-muted leading-snug">{description}</span>
         )}
+        {footer && <div className="mt-1">{footer}</div>}
       </div>
       <button
         type="button"

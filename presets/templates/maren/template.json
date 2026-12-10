@@ -1,0 +1,246 @@
+{
+  "name": "Maren",
+  "category": "lab",
+  "description": "Clean warm-white Inter captions where each word focuses in as spoken, names and numbers land as tilted archival-paper clippings, and stressed words snap in as crimson Fraunces italic cutouts; the hook and key lines expand into stacked documentary cutout posters of paper and dark-ink strips around a giant editorial banner, paired with subtle tactile sounds. Documentary look for storytelling, business, essays and talking-head reels.",
+  "addedOn": "2026-12-01",
+  "tile": {
+    "lines": [
+      [
+        { "text": "Maren", "tags": ["emphasis"], "said": true }
+      ]
+    ]
+  },
+  "variants": [
+    {
+      "label": "Editorial",
+      "overrides": {
+        "accent-bg": "#c8232c",
+        "accent-text": "#faf6ee"
+      }
+    },
+    {
+      "label": "Acid",
+      "overrides": {
+        "accent-bg": "#d8f53d",
+        "accent-text": "#141418"
+      }
+    },
+    {
+      "label": "Cobalt",
+      "overrides": {
+        "accent-bg": "#1f57e8",
+        "accent-text": "#faf6ee"
+      }
+    },
+    {
+      "label": "Ochre",
+      "overrides": {
+        "accent-bg": "#e6a817",
+        "accent-text": "#141418"
+      }
+    }
+  ],
+  "typography": {
+    "fontStack": "inter",
+    "fontWeight": 700,
+    "fontSize": 3.3,
+    "letterSpacing": -0.02,
+    "wordSpacing": 0.09,
+    "lineSpacing": 0,
+    "textAlign": "center"
+  },
+  "styleControls": [
+    {
+      "id": "primary-color",
+      "label": "Text",
+      "type": "color",
+      "default": "#f7f4ee",
+      "group": "style",
+      "subgroup": "colors"
+    },
+    {
+      "id": "paper-color",
+      "label": "Paper stock",
+      "type": "color",
+      "default": "#f1e8d6",
+      "group": "style",
+      "subgroup": "colors",
+      "legend": "The warm archival paper behind clippings and opening headline strips."
+    },
+    {
+      "id": "ink-color",
+      "label": "Ink",
+      "type": "color",
+      "default": "#18181e",
+      "group": "style",
+      "subgroup": "colors",
+      "legend": "Text colour on paper clippings, and the dark strip closing a headline."
+    },
+    {
+      "id": "accent-bg",
+      "label": "Banner color",
+      "type": "color",
+      "default": "#c8232c",
+      "group": "style",
+      "subgroup": "colors",
+      "legend": "The coloured cutout behind stressed words and a headline's hero word."
+    },
+    {
+      "id": "accent-text",
+      "label": "Banner text",
+      "type": "color",
+      "default": "#faf6ee",
+      "group": "style",
+      "subgroup": "colors"
+    },
+    {
+      "id": "key-font-family",
+      "label": "Banner font",
+      "type": "font",
+      "default": "fraunces",
+      "group": "style",
+      "subgroup": "appearance",
+      "legend": "Editorial serif used inside the coloured banner cutouts."
+    },
+    {
+      "id": "cutout-tilt",
+      "label": "Cutout tilt",
+      "type": "float",
+      "default": 2.2,
+      "min": 0,
+      "max": 6,
+      "step": 0.2,
+      "group": "style",
+      "subgroup": "appearance",
+      "legend": "How far paper clippings lean from level. Straight at 0."
+    },
+    {
+      "id": "contrast-shadow",
+      "label": "Contrast shadow",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "group": "style",
+      "subgroup": "appearance",
+      "legend": "A wide, soft dark shadow behind plain body text over bright footage."
+    },
+    {
+      "id": "slap-duration",
+      "label": "Cutout snap",
+      "type": "float",
+      "default": 0.22,
+      "min": 0.1,
+      "max": 0.45,
+      "step": 0.01,
+      "unit": "s",
+      "group": "motion",
+      "subgroup": "words",
+      "legend": "How quickly a paper cutout stamps onto the frame."
+    }
+  ],
+  "segmentSplitters": [
+    {
+      "type": "boundary",
+      "mode": "clause"
+    },
+    {
+      "type": "optimal_limit_by_chars",
+      "minChars": 4,
+      "maxChars": 24
+    }
+  ],
+  "lineSplitter": {
+    "type": "balanced-pixel-width",
+    "minLines": 1,
+    "maxLines": 2,
+    "maxWidthRatio": 0.8
+  },
+  "modes": {
+    "base": {
+      "label": "Captions"
+    },
+    "spotlight": {
+      "label": "Headlines",
+      "legend": "The hook and the lines the video is built around.",
+      "matchers": [
+        {
+          "type": "tag-condition",
+          "condition": "hook or peak"
+        }
+      ],
+      "segmentSplitters": [
+        {
+          "type": "boundary",
+          "mode": "sentence"
+        },
+        {
+          "type": "pause_based",
+          "minGap": 0.6
+        },
+        {
+          "type": "optimal_limit_by_chars",
+          "maxChars": 44,
+          "minChars": 12,
+          "cutAfterTag": "emphasis"
+        }
+      ],
+      "derivedTaggers": [
+        {
+          "type": "isolated-word",
+          "minLetters": 3,
+          "minSecondsOnScreen": 0.85,
+          "tagPriority": [
+            "emphasis",
+            "accent",
+            "entity"
+          ],
+          "allowFirstWord": true,
+          "minSegmentWords": 3,
+          "pickBy": "spoken-duration",
+          "minLineChars": 3
+        }
+      ],
+      "lineSplitter": {
+        "type": "isolated-word"
+      }
+    }
+  },
+  "alignment": {
+    "verticalAlign": "center",
+    "verticalOffset": 0.68,
+    "horizontalAlign": "center",
+    "horizontalOffset": 0.5
+  },
+  "effects": [
+    {
+      "type": "gap_free",
+      "enabled": true
+    },
+    {
+      "type": "remove_punctuation",
+      "enabled": true
+    }
+  ],
+  "sounds": [
+    {
+      "when": "spotlight and not emphasis",
+      "sound": "tap",
+      "volume": 0.12,
+      "minGap": 0.16
+    },
+    {
+      "when": "spotlight and emphasis",
+      "sound": "impact-hit",
+      "volume": 0.08,
+      "minGap": 1.2
+    },
+    {
+      "when": "emphasis and not spotlight",
+      "sound": "swish",
+      "volume": 0.16,
+      "minGap": 1.4
+    }
+  ]
+}

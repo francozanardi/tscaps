@@ -34,7 +34,8 @@ export const ShotLayerCameraPanel = memo(function ShotLayerCameraPanel({ layerId
   const poster = useShotLayerPoster(media);
   const soundsPresenter = useAnchoredSoundsPresenter();
   const soundAnchor = useMemo(() => soundsPresenter.layerCameraAnchor(layerId), [soundsPresenter, layerId]);
-  const target = useMemo(() => ({ kind: 'layer' as const, layerId }), [layerId]);
+  const targets = useMemo(() => [{ kind: 'layer' as const, layerId }], [layerId]);
+  const styleIds = useMemo(() => [layerId], [layerId]);
   const stretch = useMemo(
     () => services.layerTiming.scheduleAll(shots, catalog, timeMap, video.duration > 0 ? video.duration : null)
       .find((scheduled) => scheduled.layer.id === layerId)?.stretch ?? null,
@@ -56,8 +57,8 @@ export const ShotLayerCameraPanel = memo(function ShotLayerCameraPanel({ layerId
   if (stretch === null) return <p className={NOTE_CLASS}>This layer does not play: its shot is cut away.</p>;
   return (
     <CameraPanel
-      target={target}
-      styleId={layerId}
+      targets={targets}
+      styleIds={styleIds}
       soundAnchor={soundAnchor}
       outputStartSec={stretch.outputStartSec}
       outputEndSec={stretch.outputEndSec}

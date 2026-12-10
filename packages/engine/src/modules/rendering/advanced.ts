@@ -16,6 +16,7 @@ export { ImageDecodeSpriteSheetRasterProbe } from '@modules/rendering/subtitle/I
 export { GlyphInkReader } from '@modules/rendering/subtitle/GlyphInkReader';
 export type { GlyphInkExtents } from '@modules/rendering/subtitle/GlyphInkReader';
 export { LayoutWidthReader } from '@modules/rendering/subtitle/LayoutWidthReader';
+export { LayoutOffsetReader } from '@modules/rendering/subtitle/LayoutOffsetReader';
 export { SegmentProbeMarkupBuilder } from '@modules/rendering/subtitle/SegmentProbeMarkupBuilder';
 export type { SegmentProbeMarkupInput } from '@modules/rendering/subtitle/SegmentProbeMarkupBuilder';
 export { SegmentSubtreeDecomposer } from '@modules/rendering/subtitle/SegmentSubtreeDecomposer';

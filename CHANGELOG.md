@@ -9,6 +9,30 @@ notes on npm.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+### Added
+- Templates you save can travel as files. In the Templates tab, a saved template's menu has **Export**, which downloads it as a `.tscaps-template` file, and the import button in the tab's header adds one someone sent you. An imported template that would load anything from another site is refused.
+- Maren, a caption template in the Lab family: warm white Inter captions where each word comes into focus as it is said, names and numbers land as tilted paper clippings, and stressed words snap in as red Fraunces italic cutouts. On the words tagged Hook or Peak, the caption becomes a stack of paper cutouts around one large headline. Soft paper sounds come with it. A documentary look for stories, business and talking-head videos, with four colour presets: Editorial, Acid, Cobalt and Ochre.
+- A template can declare rules that run once over every caption when it is applied, in `onApply` in its `template.json`. The first, `cooldown`, spaces out the captions that set a word apart. See `presets/templates/_docs/template-json.md`.
+- The punctuation effect can be told which marks to strip from a template, `?` and `!` included.
+- Select shots, to change several shots at once. In the Shots tab, **Shot actions** (`...`) → **Select shots**, then click the shots you want (Shift-click selects a range). From **Actions**, give them all one camera, add a graphic or a picture over them, set the transition into each, or remove what is on them. Over shots that follow each other, a graphic, or a camera move such as Slow push in, runs once instead of starting again at every cut, so selecting every shot puts one over the whole video. One undo takes each change back. ([#16](https://github.com/francozanardi/tscaps/issues/16))
+
+### Changed
+- Converting an HEVC (H.265) video on your device is no longer marked experimental.
+- In Chrome and Edge on a computer, the export no longer asks where to save the video before it starts. Your browser downloads the video when the export is done, as it does in every other browser. If the download did not start, **Download again**, in the message that appears when the export finishes, downloads the same video again.
+- Ivy and Cora choose the words they set apart once for the whole video, when you pick the template, and space them out so two never land too close. Editing one caption no longer changes which word another one sets apart.
+- The Templates tab saves through one **Save template** button, highlighted while the look has changes its template does not. On a saved template it offers **Save changes** or **Save as new template**.
+- When an export runs out of space, the message now asks you to free up space on your device and says that private or incognito windows get much less. An export that fails for another reason suggests checking free space too.
+- While an agent opens a video through the MCP server, `open_video` and `wait_for_job` now say what the editor is doing: extracting the audio, downloading the Whisper model (with a percentage), transcribing, or waiting for you to answer whether to convert the video. Before, they only said the job was still running. ([#17](https://github.com/francozanardi/tscaps/issues/17))
+
+### Fixed
+- A video trimmed by an app that keeps the cut parts inside the file, an MP4 with an edit list, no longer plays with its picture drifting out of sync with its sound. The editor offers to convert it on your device, leaving the cut parts out. ([#15](https://github.com/francozanardi/tscaps/issues/15))
+- Around a cut between two shots, the preview no longer shows the last frame of one shot with the next shot's camera for a moment. The export was never affected.
+- An empty video file (0 bytes) is now refused as empty. Before, the message said it might be damaged or in a format the browser cannot open.
+- The Text box graphic no longer lets its words run off the box, or leaves an empty row at its bottom.
+- The MCP server's headless browser (`--headless`, or a machine with no screen) no longer downloads the Whisper model again in every session. It now keeps its profile in your cache folder, as your own browser does.
+
 ## [0.7.0] - 2026-11-21
 
 ### Added

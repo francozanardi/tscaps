@@ -1,5 +1,7 @@
 import { CssKeyframeNamespacer } from '@modules/css/CssKeyframeNamespacer';
 const AT_RULE_NAME_RE = /^@([a-zA-Z][a-zA-Z0-9-]*)/;
+/** A selector whose first combinator, after any comments, is `~` or `+`. */
+const LEADING_SIBLING_COMBINATOR_RE = /^(?:\/\*[\s\S]*?\*\/|\s)*[~+]/;
 
 /** At-rules whose body holds regular style rules — selectors inside must be scoped. */
 const SCOPEABLE_AT_RULES: ReadonlySet<string> = new Set([
@@ -8,6 +10,7 @@ const SCOPEABLE_AT_RULES: ReadonlySet<string> = new Set([
   'supports',
   'layer',
   'scope',
+  'starting-style',
 ]);
 
 /**
@@ -29,9 +32,13 @@ interface RuleTerminator {
  * shorthand references in the same stylesheet are rewritten in step.
  *
  * Selectors inside conditional at-rule bodies (`@container`, `@media`,
- * `@supports`, `@layer`, `@scope`) are scoped recursively — without
+ * `@supports`, `@layer`, `@scope`, `@starting-style`) are scoped recursively — without
  * this, a rule like `@container … { .foo { … } }` would emit unscoped
  * `.foo` and lose to the top-level scoped version on specificity.
+ *
+ * A selector that starts with a sibling combinator (`~ .x`, `+ .x`) is
+ * left out of its list, and a rule left with no selector is dropped:
+ * prefixed with the scope it would match the scope element's siblings.
  *
  * `scopeSelector` is expected to be a simple class selector
  * (e.g. `.my-scope`); its identifier portion seeds the keyframe rename.
@@ -63,11 +70,18 @@ export class CssScoper {
         continue;
       }
       const { index: ruleEnd, kind } = this.findRuleTerminator(css, i, stopAt);
-      if (kind === 'end') { result += css.slice(i, stopAt); return result; }
+      if (kind === 'end') {
+        const trailing = css.slice(i, stopAt);
+        if (this.extractAtRuleName(trailing) !== 'import') result += trailing;
+        return result;
+      }
       if (kind === 'semi') {
-        // Statement-form at-rule (`@charset`, `@import`, `@namespace`,
-        // `@layer name;`): no block to scope, emit as-is and advance.
-        result += css.slice(i, ruleEnd + 1);
+        // Statement-form at-rule (`@charset`, `@namespace`, `@layer name;`):
+        // no block to scope, emit as-is and advance. `@import` is dropped
+        // because an imported sheet cannot be scoped and may reach outside
+        // the document.
+        const statement = css.slice(i, ruleEnd + 1);
+        if (this.extractAtRuleName(statement) !== 'import') result += statement;
         i = ruleEnd + 1;
         continue;
       }
@@ -81,9 +95,12 @@ export class CssScoper {
         result += this.scopeAtRuleBody(css, bodyStart, bodyEnd, header, scopeSelector);
         result += '}';
       } else {
-        result += `${this.scopeCompoundSelector(header, scopeSelector)} {`;
-        result += css.slice(bodyStart, bodyEnd);
-        result += '}';
+        const scopedSelector = this.scopeCompoundSelector(header, scopeSelector);
+        if (scopedSelector !== null) {
+          result += `${scopedSelector} {`;
+          result += css.slice(bodyStart, bodyEnd);
+          result += '}';
+        }
       }
       i = bodyEnd + 1;
     }
@@ -104,12 +121,29 @@ export class CssScoper {
     return css.slice(bodyStart, bodyEnd);
   }
 
-  private scopeCompoundSelector(selector: string, scopeSelector: string): string {
-    return selector
+  /**
+   * Prefixes each selector of a list with `scopeSelector`, leaving out
+   * the ones that would match outside it. Returns `null` when none is
+   * left, so the rule is dropped rather than emitted with an empty
+   * selector.
+   */
+  private scopeCompoundSelector(selector: string, scopeSelector: string): string | null {
+    const scoped = selector
       .trim()
       .split(',')
-      .map((s) => `${scopeSelector} ${s.trim()}`)
-      .join(', ');
+      .map((s) => s.trim())
+      .filter((s) => !this.reachesOutsideScope(s))
+      .map((s) => `${scopeSelector} ${s}`);
+    return scoped.length > 0 ? scoped.join(', ') : null;
+  }
+
+  /**
+   * True for a selector that starts with a sibling combinator. Prefixed
+   * with the scope, it would match the scope element's siblings, which
+   * belong to the rest of the document.
+   */
+  private reachesOutsideScope(selector: string): boolean {
+    return LEADING_SIBLING_COMBINATOR_RE.test(selector);
   }
 
   private isWhitespace(ch: string): boolean {

@@ -21,6 +21,10 @@ export class EventSourceAutomationChannel implements AutomationChannel {
     await this.post(this.url('answers'), JSON.stringify(answer), 'application/json');
   }
 
+  async reportStep(callId: number, step: string): Promise<void> {
+    await this.post(this.url('steps'), JSON.stringify({ id: callId, step }), 'application/json');
+  }
+
   async writeFile(fileId: string, position: number, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     await this.post(this.url('files', { file: fileId, position: String(position) }), bytes, 'application/octet-stream');
   }

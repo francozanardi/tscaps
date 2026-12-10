@@ -23,14 +23,16 @@ export class BackgroundJobs implements RunningJobs {
 
   /**
    * Starts `work`, waits up to `waitMs` for it, and answers its id and
-   * where it stands then. Throws, starting nothing, while another job
-   * runs: the page would only take this one up after it.
+   * where it stands then. `work` is handed where to say the step it is
+   * at, which a later wait answers while the job runs. Throws, starting
+   * nothing, while another job runs: the page would only take this one
+   * up after it.
    */
-  async start(kind: string, work: () => Promise<unknown>, waitMs: number): Promise<StartedJob> {
+  async start(kind: string, work: (onStep: (step: string) => void) => Promise<unknown>, waitMs: number): Promise<StartedJob> {
     const running = this.runningJob();
     if (running !== null) throw EditorPageCallFailedError.busy(kind, running);
     const id = `${kind}-${randomBytes(4).toString('hex')}`;
-    const job = new BackgroundJob(kind, work());
+    const job = new BackgroundJob(kind, work);
     for (const [doneId, done] of this.jobs) if (!done.running() && this.jobs.size >= KEPT_JOBS) this.jobs.delete(doneId);
     this.jobs.set(id, job);
     return { id, state: await job.wait(waitMs) };

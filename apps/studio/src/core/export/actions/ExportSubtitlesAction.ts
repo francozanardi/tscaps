@@ -42,7 +42,7 @@ export class ExportSubtitlesAction {
 
   execute(options: ExportSubtitlesOptions): void {
     const state = this.editorStore.snapshot();
-    if (!this.accessPolicy.access(state).available) return;
+    if (!this.accessPolicy.access(state, 'subtitles').available) return;
     const { document, cuts, projectName } = state;
     if (!document) return;
 

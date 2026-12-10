@@ -294,7 +294,7 @@ describe('a graphic\'s moment anchor', () => {
         {
           id: 'second',
           startSec: 3,
-          layers: [{ id: 'card', graphic: { document: { html: '', css: '', js: '' }, fields: [], params: {}, aspectRatio: 3, moments, presetId: null, hidesCaptions: false } }],
+          layers: [{ id: 'card', graphic: { document: { html: '', css: '', js: '' }, fields: [], params: {}, aspectRatio: 3, moments, presetId: null, hidesCaptions: false, assets: {} } }],
         },
         { id: 'third', startSec: 6 },
       ],

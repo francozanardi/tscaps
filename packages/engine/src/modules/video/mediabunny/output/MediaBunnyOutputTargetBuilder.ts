@@ -13,9 +13,8 @@ import type {
 
 /**
  * Wires a mediabunny {@link Output} either to a streaming writable (for
- * direct-to-disk export through `showSaveFilePicker` or to an upload
- * pipeline) or to an in-memory buffer that the caller hands off as a
- * downloadable blob.
+ * a file written to disk as it is encoded, or an upload pipeline) or to
+ * an in-memory buffer that the caller hands off as a downloadable blob.
  */
 export class MediaBunnyOutputTargetBuilder implements OutputTargetBuilder {
 

@@ -5,12 +5,13 @@ import { useRenderTimeMap } from '@ui/_shared/contexts/modules/CutsContext';
 import { useShots } from '@ui/_shared/contexts/modules/ShotsContext';
 import { useEditorState } from '@ui/_shared/hooks/useEditorState';
 import { useAnchoredSoundsPresenter } from '@ui/pages/editor/features/audio/hooks/useAnchoredSoundsPresenter';
-import { CameraPanel, type CameraFollowOption, type CameraPicture } from '@ui/pages/editor/features/shots/camera/CameraPanel';
+import { CameraPanel, type CameraFollowOption } from '@ui/pages/editor/features/shots/camera/CameraPanel';
 import { ShotFollowSection } from '@ui/pages/editor/features/shots/camera/ShotFollowSection';
 import { useShotFollowFlow } from '@ui/pages/editor/features/shots/hooks/useShotFollowFlow';
 import { useShotLayerMotionForm } from '@ui/pages/editor/features/shots/hooks/useShotLayerMotionForm';
 import { useShotMoment } from '@ui/pages/editor/features/shots/hooks/useShotMoment';
 import { useShotFrame } from '@ui/pages/editor/features/shots/hooks/useShotFrame';
+import { useShotCameraPicture } from '@ui/pages/editor/features/shots/hooks/useShotCameraPicture';
 import { useVideoFrameSampler } from '@ui/pages/editor/features/shots/hooks/useVideoFrameSampler';
 
 interface ShotCameraPanelProps {
@@ -24,7 +25,6 @@ interface ShotCameraPanelProps {
   endSec: number | null;
 }
 
-const CENTRED = { x: 0.5, y: 0.5 };
 // The shot's start and end are looked at this far inside them, past whatever a cut leaves on an edge frame.
 const EDGE_SEC = 0.1;
 const CANNOT_FOLLOW = 'To follow a person, the frame must crop the video. Pick a frame shape in Ratio.';
@@ -42,7 +42,7 @@ const CANNOT_FOLLOW = 'To follow a person, the frame must crop the video. Pick a
  * first, else the shot's start or end.
  */
 export const ShotCameraPanel = memo(function ShotCameraPanel({ shotId, startSec, endSec }: ShotCameraPanelProps) {
-  const { outputFrame, frameLayout, video, shots } = useEditorState();
+  const { video, shots } = useEditorState();
   const { actions } = useShots();
   const form = useShotLayerMotionForm();
   const { flow, state } = useShotFollowFlow(shotId);
@@ -54,23 +54,9 @@ export const ShotCameraPanel = memo(function ShotCameraPanel({ shotId, startSec,
   const soundsPresenter = useAnchoredSoundsPresenter();
   const soundAnchor = useMemo(() => soundsPresenter.cameraAnchor(shotId), [soundsPresenter, shotId]);
   const target = useMemo(() => ({ kind: 'shot' as const, shotId }), [shotId]);
-  // Where the frame crops the video: a framing is placed from there until it is aimed.
-  const frameShare = useMemo(
-    () => (outputFrame.fit === 'fill' && !outputFrame.isOriginal() ? outputFrame.position : CENTRED),
-    [outputFrame],
-  );
-  const frameAspect = frameLayout !== null && frameLayout.height > 0 ? frameLayout.width / frameLayout.height : 16 / 9;
-  const croppedAxis = outputFrame.croppedAxis(video.layout);
-  const videoAspect = video.layout !== null && video.layout.height > 0 ? video.layout.width / video.layout.height : frameAspect;
-  const picture = useMemo<CameraPicture>(() => {
-    if (croppedAxis === null) {
-      const fitted = outputFrame.fit === 'fit' && !outputFrame.isOriginal();
-      const posterFit = !fitted ? 'cover' as const : outputFrame.backdrop === 'blur' ? 'contain-blur' as const : 'contain-black' as const;
-      return { aspect: frameAspect, span: { x: 1, y: 1 }, posterFit };
-    }
-    const across = croppedAxis === 'x' ? videoAspect / frameAspect : frameAspect / videoAspect;
-    return { aspect: videoAspect, span: croppedAxis === 'x' ? { x: across, y: 1 } : { x: 1, y: across }, posterFit: 'cover' };
-  }, [croppedAxis, frameAspect, videoAspect, outputFrame]);
+  const targets = useMemo(() => [target], [target]);
+  const styleIds = useMemo(() => [ShotVideoLayerId.of(shotId)], [shotId]);
+  const { picture, frameShare, croppedAxis } = useShotCameraPicture();
   const style = shots.layerStyles.get(ShotVideoLayerId.of(shotId));
   const closeness = form.cameraOf(style?.fields, style?.animations?.[ElementAnimationScope.CAMERA]).start.scale;
   const followed = shots.list().find((shot) => shot.id === shotId)?.follow !== undefined;
@@ -100,8 +86,8 @@ export const ShotCameraPanel = memo(function ShotCameraPanel({ shotId, startSec,
   }), [followed, state, croppedAxis, closeness, lookForPeople, flow, shotId, sampler, stretch, moment, actions, target]);
   return (
     <CameraPanel
-      target={target}
-      styleId={ShotVideoLayerId.of(shotId)}
+      targets={targets}
+      styleIds={styleIds}
       soundAnchor={soundAnchor}
       outputStartSec={timeMap.toOutputTime(startSec)}
       outputEndSec={timeMap.toOutputTime(endSec ?? video.duration)}
